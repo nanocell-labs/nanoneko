@@ -106,8 +106,7 @@ Instead of wrapping `HarnessCell` (which disables **OS Sandbox** via `os: false`
 
 | Limit | Default | Notes |
 | --- | --- | --- |
-| Shared Core Sandbox memory pool | `512 MiB` | Elastic pool across concurrent WASI tools |
-| Per-tool WASI memory cap | `256 MiB` | Derived from pool ceiling |
+| Per-tool WASI memory cap | `256 MiB` | Applied to each WASI tool invocation |
 | QuickJS heap limit | `64 MiB` | Per PTC execution |
 | Tool output truncation | `1 MiB` | Aligns with Antigravity's 1 MiB persisted tool result limit |
 | Execution timeout | `60 s` (max `600 s`) | Aligns with `mcp_config.json` `timeoutSeconds: 600` |
@@ -120,7 +119,7 @@ Antigravity automatically namespaces plugin servers as `<plugin-name>_<server-ke
 ### Eager Tools (`eager: true` + `_meta["antigravity/alwaysLoad"]: true`)
 
 1. **`ptc`**: Executes TypeScript/JavaScript (QuickJS) or Python (Monty) PTC programs inside the active **Session** with access to `ptc.*` (sandbox presets + **Federated MCP Servers**), VFS `fs`, and policy-guarded HTTP. Supports `language: 'ts' | 'js' | 'py'`, optional `cwd`, `timeoutMs`, `atomic`, `sessionId`, `workspace`, and `requestNetworkDomains`.
-2. **`exec`**: Executes Bash 5 / WASI 0.3 shell pipelines (or explicit **OS Sandbox** commands) inside the active **Session**. Supports `runtime: 'auto' | 'bash' | 'os'`, `cwd`, `stdin`, `env`, `timeoutMs`, `atomic`, `rollbackOnNonZeroExit`, `sessionId`, and `workspace`.
+2. **`exec`**: Executes Bash 5 / WASI 0.3 shell pipelines (or explicit **OS Sandbox** commands) inside the active **Session**. Supports `runtime: 'auto' | 'bash' | 'os'`, `cwd`, `stdin`, `env`, `timeoutMs`, `atomic`, `rollbackOnNonZeroExit`, `requestNetworkDomains`, `sessionId`, and `workspace`.
 
 ### Lazy Tools (Loaded On Demand via `call_mcp_tool`)
 

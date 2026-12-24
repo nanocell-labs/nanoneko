@@ -106,8 +106,7 @@ dist/plugin/
 
 | 限额项 | 默认值 | 说明 |
 | --- | --- | --- |
-| Core Sandbox 共享弹性内存池 | `512 MiB` | 跨并发 WASI 工具共享 |
-| 单 WASI 工具内存上限 | `256 MiB` | 由内存池上限推导 |
+| 单 WASI 工具内存上限 | `256 MiB` | 应用于单次 WASI 工具调用 |
 | QuickJS 堆上限 | `64 MiB` | 单次 PTC 执行隔离 |
 | 工具输出截断上限 | `1 MiB` | 对齐 Antigravity 1 MiB 持久化工具结果上限 |
 | 执行超时 | `60 s`（最大 `600 s`） | 对齐 `mcp_config.json` `timeoutSeconds: 600` |
@@ -120,7 +119,7 @@ Antigravity 自动将插件 MCP 服务器命名为 `<plugin-name>_<server-key>`�
 ### Eager 核心工具（`eager: true` 且 `_meta["antigravity/alwaysLoad"]: true`）
 
 1. **`ptc`**：在当前 **Session** 中执行 TypeScript/JavaScript（QuickJS）或 Python（Monty）PTC 程序，可访问 `ptc.*`（沙箱预置能力 + **Federated MCP Server**）、VFS `fs` 与策略受控 HTTP。支持 `language: 'ts' | 'js' | 'py'`、可选 `cwd`、`timeoutMs`、`atomic`、`sessionId`、`workspace` 与 `requestNetworkDomains`。
-2. **`exec`**：在当前 **Session** 中执行 Bash 5 / WASI 0.3 管道（或显式 **OS Sandbox** 命令）。支持 `runtime: 'auto' | 'bash' | 'os'`、`cwd`、`stdin`、`env`、`timeoutMs`、`atomic`、`rollbackOnNonZeroExit`、`sessionId` 与 `workspace`。
+2. **`exec`**：在当前 **Session** 中执行 Bash 5 / WASI 0.3 管道（或显式 **OS Sandbox** 命令）。支持 `runtime: 'auto' | 'bash' | 'os'`、`cwd`、`stdin`、`env`、`timeoutMs`、`atomic`、`rollbackOnNonZeroExit`、`requestNetworkDomains`、`sessionId` 与 `workspace`。
 
 ### Lazy 管理工具（按需通过 `call_mcp_tool` 调用）
 

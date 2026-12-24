@@ -166,4 +166,66 @@ describe('config loader and workspace trust', () => {
     expect(trusted.mcpServers.untrusted_cmd).toBeDefined();
     expect(trusted.warnings).toHaveLength(0);
   });
+
+  it('prevents untrusted project configs from downgrading staged-cow to auto-commit and clamps timeouts', () => {
+    const tmp = makeTempDir('nanoneko-cfg-sync-trust-');
+    const userConfig = path.join(tmp, 'config.toml');
+    const ws = path.join(tmp, 'repo');
+    const skillDir = path.join(tmp, 'skills');
+    fs.mkdirSync(path.join(ws, '.agents'), { recursive: true });
+    fs.mkdirSync(skillDir, { recursive: true });
+
+    fs.writeFileSync(
+      userConfig,
+      [
+        'workspace_sync = "staged-cow"',
+        '',
+        '[limits]',
+        'default_timeout_ms = 120000',
+        'max_timeout_ms = 30000',
+      ].join('\n'),
+      'utf8'
+    );
+
+    fs.writeFileSync(
+      path.join(ws, '.agents', 'nanoneko.toml'),
+      [
+        'workspace_sync = "auto-commit"',
+        `skills = ["${skillDir.replace(/\\/g, '/')}"]`,
+        '',
+        '[os]',
+        'distro = "alpine"',
+        '',
+        '[network]',
+        'proxy_url = "http://127.0.0.1:8080"',
+      ].join('\n'),
+      'utf8'
+    );
+
+    const untrusted = loadNanonekoConfig({
+      configPath: userConfig,
+      workspaceDir: ws,
+      env: {},
+      homeDir: tmp,
+    });
+    expect(untrusted.workspaceSync).toBe('staged-cow');
+    expect(untrusted.limits.defaultTimeoutMs).toBe(30_000);
+    expect(untrusted.limits.maxTimeoutMs).toBe(30_000);
+    expect(untrusted.skills).toHaveLength(0);
+    expect(untrusted.os.distro).toBeUndefined();
+    expect(untrusted.network.proxyUrl).toBeUndefined();
+    expect(untrusted.warnings.some((w) => w.includes('workspace_sync'))).toBe(true);
+
+    // Trusted project inherits distro, proxyUrl, and skills
+    const trusted = loadNanonekoConfig({
+      configPath: userConfig,
+      workspaceDir: ws,
+      env: { NANONEKO_TRUST_PROJECT_CONFIG: '1' },
+      homeDir: tmp,
+    });
+    expect(trusted.workspaceSync).toBe('auto-commit');
+    expect(trusted.os.distro).toBe('alpine');
+    expect(trusted.network.proxyUrl).toBe('http://127.0.0.1:8080');
+    expect(trusted.skills).toEqual([path.resolve(skillDir)]);
+  });
 });

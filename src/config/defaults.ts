@@ -1,12 +1,14 @@
+import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_AGENT_HOME = '/home/agent';
 export const DEFAULT_WORKSPACE_MOUNT = '/home/agent/workspace';
 export const DEFAULT_HOST_MOUNT_PREFIX = '/host';
 export const DEFAULT_TMP_MOUNT = '/tmp';
 
-export const DEFAULT_MEMORY_POOL_BYTES = 512 * 1024 * 1024;
 export const DEFAULT_PER_TOOL_MEMORY_BYTES = 256 * 1024 * 1024;
 export const DEFAULT_QUICKJS_MEMORY_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024; // Aligns with Antigravity 1 MiB tool result cap
@@ -113,6 +115,54 @@ export function isWorkspaceSecretFilename(basename: string): boolean {
     return true;
   }
   return false;
+}
+
+/**
+ * Canonicalize a host path via `realpathSync`, falling back to `path.resolve`
+ * when the target does not exist yet.
+ */
+export function canonicalizePath(targetPath: string): string {
+  const resolved = path.resolve(targetPath);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+/**
+ * Atomically persist JSON to disk using a unique sibling temporary file,
+ * cleaning up the temporary file if rename fails.
+ */
+export function writeJsonAtomic(filePath: string, payload: unknown): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const suffix = `${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}`;
+  const tmpPath = `${filePath}.${suffix}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // Preserve original write/rename failure.
+    }
+    throw err;
+  }
+}
+
+/**
+ * Determine whether the current ESM module is the CLI entrypoint, resolving
+ * symlinks so `npm` / `npx` `.bin` shims on macOS and Linux match reliably.
+ */
+export function isMainModule(metaUrl: string, argv1 = process.argv[1]): boolean {
+  if (!argv1) return false;
+  const selfPath = canonicalizePath(fileURLToPath(metaUrl));
+  const entryPath = canonicalizePath(argv1);
+  if (process.platform === 'win32') {
+    return selfPath.toLowerCase() === entryPath.toLowerCase();
+  }
+  return selfPath === entryPath;
 }
 
 /**

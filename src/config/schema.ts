@@ -62,7 +62,6 @@ export interface OsSandboxConfig {
 }
 
 export interface ResourceLimitsConfig {
-  readonly memoryPoolBytes: number;
   readonly perToolMemoryBytes: number;
   readonly quickJsMemoryBytes: number;
   readonly maxOutputBytes: number;
