@@ -10,6 +10,8 @@ const pluginSrcDir = path.join(repoRoot, 'plugin');
 const outDir = path.join(repoRoot, 'dist', 'plugin');
 const scriptsOutDir = path.join(outDir, 'scripts');
 
+const skipStageDeps = process.argv.includes('--no-stage-deps');
+
 const EXTERNAL_ROOT_PACKAGES = [
   '@nanocell/core',
   '@nanocell/harness-runtime',
@@ -38,10 +40,14 @@ function syncVersionIntoManifest(manifestPath) {
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 }
 
-function resolvePackageDir(pkgName, startNodeModulesDir) {
-  let dir = startNodeModulesDir;
+function resolvePackageDir(pkgName, startDir) {
+  const parts = pkgName.split('/');
+  let dir = path.resolve(startDir);
   while (true) {
-    const candidate = path.join(dir, ...pkgName.split('/'));
+    const candidate =
+      path.basename(dir) === 'node_modules'
+        ? path.join(dir, ...parts)
+        : path.join(dir, 'node_modules', ...parts);
     if (fs.existsSync(path.join(candidate, 'package.json'))) {
       return fs.realpathSync(candidate);
     }
@@ -60,20 +66,19 @@ function stageRuntimeDependencies(targetPluginDir) {
   const rootNm = path.join(repoRoot, 'node_modules');
   const collected = new Map();
 
-  function collect(pkgName, fromNmDir) {
+  function collect(pkgName, fromDir) {
     if (collected.has(pkgName)) return;
-    const pkgDir = resolvePackageDir(pkgName, fromNmDir);
+    const pkgDir = resolvePackageDir(pkgName, fromDir);
     if (!pkgDir) return;
     collected.set(pkgName, pkgDir);
 
     const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
-    const siblingNm = path.dirname(pkgName.startsWith('@') ? path.dirname(pkgDir) : pkgDir);
     const deps = [
       ...Object.keys(pkg.dependencies ?? {}),
       ...Object.keys(pkg.optionalDependencies ?? {}),
     ];
     for (const dep of deps) {
-      collect(dep, siblingNm);
+      collect(dep, pkgDir);
     }
   }
 
@@ -155,10 +160,16 @@ async function main() {
     }
   }
 
-  const stagedCount = stageRuntimeDependencies(outDir);
-  process.stdout.write(
-    `Assembled self-contained Antigravity plugin bundle at ${outDir} (${stagedCount} runtime packages staged)\n`
-  );
+  if (skipStageDeps) {
+    process.stdout.write(
+      `Assembled lean Antigravity plugin bundle at ${outDir} (--no-stage-deps)\n`
+    );
+  } else {
+    const stagedCount = stageRuntimeDependencies(outDir);
+    process.stdout.write(
+      `Assembled self-contained Antigravity plugin bundle at ${outDir} (${stagedCount} runtime packages staged)\n`
+    );
+  }
 }
 
 main().catch((err) => {

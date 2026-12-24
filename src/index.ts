@@ -13,4 +13,5 @@ export * from './server/elicitation.js';
 export * from './server/tools.js';
 export * from './server/mcp-server.js';
 export * from './hooks/session-start.js';
+export * from './cli/stage-runtime-deps.js';
 export * from './cli/nanoneko-ctl.js';

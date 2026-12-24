@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -16,6 +17,10 @@ import {
 } from '../config/defaults.js';
 import { loadNanonekoConfig } from '../config/loader.js';
 import { HandoffLedger } from '../federation/handoff-ledger.js';
+import {
+  findRuntimeNodeModules,
+  stageRuntimeDependencies,
+} from './stage-runtime-deps.js';
 
 export interface CliResult {
   readonly exitCode: number;
@@ -193,8 +198,38 @@ export function runNanonekoCtl(
             'Could not locate built plugin directory (plugin.json). Run `pnpm build` first or pass `--plugin-dir <path>`.\n',
         };
       }
-      const res = runAgy(['plugin', 'install', pluginDir]);
-      return { exitCode: res.status, stdout: res.stdout, stderr: res.stderr };
+
+      // If `node_modules/@nanocell/core` is absent (e.g. when run via `npx @nanocell/agy-nanoneko install`),
+      // stage a self-contained temporary copy with current-platform `@nanocell/*` deps before installing.
+      const hasBundledDeps = fs.existsSync(
+        path.join(pluginDir, 'node_modules', '@nanocell', 'core', 'package.json')
+      );
+      if (hasBundledDeps) {
+        const res = runAgy(['plugin', 'install', pluginDir]);
+        return { exitCode: res.status, stdout: res.stdout, stderr: res.stderr };
+      }
+
+      const here = path.dirname(fileURLToPath(import.meta.url));
+      const runtimeNm = findRuntimeNodeModules(here) ?? findRuntimeNodeModules(pluginDir);
+      if (!runtimeNm) {
+        return {
+          exitCode: 1,
+          stdout: '',
+          stderr:
+            'Could not locate @nanocell/core runtime dependencies to stage into the plugin bundle.\n',
+        };
+      }
+
+      const stagingRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nanoneko-install-'));
+      const stagedPluginDir = path.join(stagingRoot, 'nanoneko');
+      try {
+        fs.cpSync(pluginDir, stagedPluginDir, { recursive: true, dereference: true });
+        stageRuntimeDependencies(runtimeNm, stagedPluginDir);
+        const res = runAgy(['plugin', 'install', stagedPluginDir]);
+        return { exitCode: res.status, stdout: res.stdout, stderr: res.stderr };
+      } finally {
+        fs.rmSync(stagingRoot, { recursive: true, force: true });
+      }
     }
 
     if (cmd === 'uninstall') {
