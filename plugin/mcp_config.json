@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "sandbox": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/mcp-server.mjs"
+      ],
+      "timeoutSeconds": 600,
+      "tools": {
+        "ptc": {
+          "eager": true
+        },
+        "exec": {
+          "eager": true
+        }
+      }
+    }
+  }
+}

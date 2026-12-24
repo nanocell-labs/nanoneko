@@ -1,0 +1,798 @@
+import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { HostMountMode } from '@nanocell/core';
+import type { WorkspaceSyncMode } from '@nanocell/harness-runtime';
+import type { NetworkPolicyMode, OsSandboxBackendChoice } from '../config/schema.js';
+import type { McpFederationHub } from '../federation/ptc-hub.js';
+import type { SessionManager } from '../session/session-manager.js';
+
+export interface ToolDispatchContext {
+  readonly sessions: SessionManager;
+  readonly hub: McpFederationHub;
+}
+
+export interface ToolCallOutput {
+  content: Array<{ type: 'text'; text: string }>;
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+}
+
+const SESSION_TARGET_PROPS = {
+  sessionId: {
+    type: 'string',
+    description:
+      'Optional nanoneko session ID (usually rootConversationId from SessionStart). Omit to use the latest bound session.',
+  },
+  workspace: {
+    type: 'string',
+    description:
+      'Optional absolute host workspace directory override when SessionStart hook metadata is unavailable.',
+  },
+} as const;
+
+export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
+  {
+    name: 'ptc',
+    description:
+      'Execute a TypeScript, JavaScript (QuickJS-NG + Oxc), or Python 3 (Monty) Programmatic Tool Calling (PTC) program inside the nanoneko Core Sandbox with access to ~/workspace VFS, ptc.* federated MCP tools, and policy-guarded HTTP. Prefer for loops, filtering large outputs, and multi-tool orchestration. Keep host-native builds (cargo, dotnet/msbuild, xcodebuild, docker) on run_command.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        code: {
+          type: 'string',
+          description: 'Program source code to execute (TypeScript, JavaScript, or Python 3).',
+        },
+        language: {
+          type: 'string',
+          enum: ['ts', 'js', 'py'],
+          description: 'Scripting runtime language: "ts" (default), "js", or "py".',
+        },
+        cwd: {
+          type: 'string',
+          description: 'Optional working directory (guest or host path; defaults to ~/workspace).',
+        },
+        timeoutMs: {
+          type: 'number',
+          description: 'Optional execution timeout in milliseconds (default 60000, max 600000).',
+        },
+        atomic: {
+          type: 'boolean',
+          description: 'Snapshot VFS before execution and roll back automatically on error/timeout.',
+        },
+        env: {
+          type: 'object',
+          additionalProperties: { type: 'string' },
+          description: 'Optional extra environment variables for this run.',
+        },
+        requestNetworkDomains: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Optional outbound domains to pre-authorize via MCP Elicitation when Network Policy Mode is "ask".',
+        },
+        ...SESSION_TARGET_PROPS,
+      },
+      required: ['code'],
+    },
+    _meta: {
+      'antigravity/alwaysLoad': true,
+    },
+  },
+  {
+    name: 'exec',
+    description:
+      'Execute a Bash 5 / WASI 0.3 shell pipeline inside the nanoneko Core Sandbox (with optional lazy escalation to OS Sandbox). Ideal for fast POSIX pipelines (rg, jq, awk, sed, find, tar, read-only git) and atomic/CoW sandbox runs. Do NOT use for host-native compiler builds (cargo, dotnet, xcodebuild, docker); use Antigravity run_command for Native Execution.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        script: {
+          type: 'string',
+          description: 'Bash 5 script or pipeline to execute.',
+        },
+        runtime: {
+          type: 'string',
+          enum: ['auto', 'bash', 'os'],
+          description:
+            'Execution runtime: "auto" (default, Core Sandbox with optional OS Sandbox escalation), "bash" (Core Sandbox only), or "os" (force OS Sandbox).',
+        },
+        cwd: {
+          type: 'string',
+          description: 'Optional working directory (defaults to ~/workspace).',
+        },
+        stdin: {
+          type: 'string',
+          description: 'Optional UTF-8 stdin payload.',
+        },
+        env: {
+          type: 'object',
+          additionalProperties: { type: 'string' },
+          description: 'Optional extra environment variables.',
+        },
+        timeoutMs: {
+          type: 'number',
+          description: 'Optional timeout in milliseconds (default 60000, max 600000).',
+        },
+        atomic: {
+          type: 'boolean',
+          description: 'Snapshot VFS before execution and roll back on error/timeout.',
+        },
+        rollbackOnNonZeroExit: {
+          type: 'boolean',
+          description: 'When atomic is true, also roll back VFS if exitCode is non-zero.',
+        },
+        ...SESSION_TARGET_PROPS,
+      },
+      required: ['script'],
+    },
+    _meta: {
+      'antigravity/alwaysLoad': true,
+    },
+  },
+  {
+    name: 'ptc_discover',
+    description:
+      'Discover registered ptc.* namespaces, federated MCP tool schemas, BM25 keyword search hits, and TypeScript/Python declarations without executing sandbox code.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['all', 'list', 'search', 'stubs'],
+          description: 'Discovery action: "all", "list", "search", or "stubs".',
+        },
+        namespace: {
+          type: 'string',
+          description: 'Target PTC namespace (required for "list", optional filter for "search" / "stubs").',
+        },
+        query: {
+          type: 'string',
+          description: 'BM25 search query (required for action "search").',
+        },
+        language: {
+          type: 'string',
+          enum: ['ts', 'py'],
+          description: 'Declaration syntax language ("ts" default or "py").',
+        },
+        full: {
+          type: 'boolean',
+          description: 'When action is "all", expand every namespace without progressive truncation.',
+        },
+        limit: {
+          type: 'number',
+          description: 'Maximum search hits (default 8, max 8).',
+        },
+        ...SESSION_TARGET_PROPS,
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'snapshot',
+    description:
+      'Manage Composite Snapshots and Copy-on-Write Overlays for the active nanoneko Session (create, list, diff, rollback, commit, discard).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['create', 'list', 'diff', 'rollback', 'commit', 'discard'],
+          description: 'Snapshot or overlay lifecycle action.',
+        },
+        label: {
+          type: 'string',
+          description: 'Optional human-readable label when creating a snapshot.',
+        },
+        snapshotId: {
+          type: 'string',
+          description: 'Snapshot ID (required for "rollback").',
+        },
+        guestPath: {
+          type: 'string',
+          description: 'Optional guest mount path scope for "diff", "commit", or "discard".',
+        },
+        ...SESSION_TARGET_PROPS,
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'mount',
+    description:
+      'List active Host Mounts and Alias Mounts, request a new session-scoped Host Mount via MCP Elicitation (enforcing the Single-Overlay Invariant), or unmount an extra Host Mount.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'request', 'unmount'],
+          description: 'Mount action: "list", "request", or "unmount".',
+        },
+        hostDir: {
+          type: 'string',
+          description: 'Absolute host directory path (or guest path for "unmount").',
+        },
+        mode: {
+          type: 'string',
+          enum: ['ro', 'cow'],
+          description: 'Requested mount mode for "request": "ro" (default) or "cow".',
+        },
+        reason: {
+          type: 'string',
+          description: 'Human-readable justification shown in the MCP Elicitation approval prompt.',
+        },
+        ...SESSION_TARGET_PROPS,
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'session',
+    description:
+      'Inspect or reset the active nanoneko Session, switch Workspace Sync Mode, Network Policy Mode, or OS Sandbox backend, or inspect MCP Handoff status.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: [
+            'info',
+            'reset',
+            'set_sync_mode',
+            'set_network_mode',
+            'set_os_backend',
+            'handoff_status',
+          ],
+          description: 'Session inspection or configuration action.',
+        },
+        syncMode: {
+          type: 'string',
+          enum: ['auto-commit', 'staged-cow'],
+          description: 'Target Workspace Sync Mode (for "set_sync_mode").',
+        },
+        networkMode: {
+          type: 'string',
+          enum: ['allow', 'ask', 'bypass', 'deny'],
+          description: 'Target Network Policy Mode (for "set_network_mode").',
+        },
+        osBackend: {
+          type: 'string',
+          enum: ['auto', 'native', 'wasm-os', 'off'],
+          description: 'Target OS Sandbox backend (for "set_os_backend").',
+        },
+        ...SESSION_TARGET_PROPS,
+      },
+      required: ['action'],
+    },
+  },
+];
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function optString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function optNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function optBool(value: unknown): boolean | undefined {
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+function optStringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+}
+
+function optStringMap(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof v === 'string') out[k] = v;
+  }
+  return out;
+}
+
+function okResult(text: string, structuredContent: Record<string, unknown>): ToolCallOutput {
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent,
+  };
+}
+
+function errResult(message: string, structuredContent?: Record<string, unknown>): ToolCallOutput {
+  return {
+    isError: true,
+    content: [{ type: 'text', text: message }],
+    ...(structuredContent ? { structuredContent } : {}),
+  };
+}
+
+function formatExecText(params: {
+  runtime: string;
+  escalatedFrom?: string;
+  exitCode: number;
+  durationMs: number;
+  stdout: string;
+  stderr: string;
+  value?: unknown;
+  error?: string;
+  blockedDomains?: readonly string[];
+}): string {
+  const lines: string[] = [];
+  const runtimeLabel = params.escalatedFrom
+    ? `${params.runtime} (escalated from ${params.escalatedFrom})`
+    : params.runtime;
+  lines.push(`[nanoneko:${runtimeLabel}] exit=${params.exitCode} (${params.durationMs}ms)`);
+  if (params.stdout.trimEnd().length > 0) {
+    lines.push(params.stdout.trimEnd());
+  }
+  if (params.value !== undefined) {
+    const rendered =
+      typeof params.value === 'string' ? params.value : JSON.stringify(params.value, null, 2);
+    lines.push(`Return value:\n${rendered}`);
+  }
+  if (params.stderr.trimEnd().length > 0) {
+    lines.push(`stderr:\n${params.stderr.trimEnd()}`);
+  }
+  if (params.error) {
+    lines.push(`error: ${params.error}`);
+  }
+  if (params.blockedDomains && params.blockedDomains.length > 0) {
+    lines.push(
+      `Blocked domains: ${params.blockedDomains.join(', ')} (re-run with requestNetworkDomains or adjust Network Policy Mode)`
+    );
+  }
+  return lines.join('\n');
+}
+
+export async function dispatchNanonekoTool(
+  ctx: ToolDispatchContext,
+  toolName: string,
+  rawArgs: unknown,
+  signal?: AbortSignal
+): Promise<ToolCallOutput> {
+  const args = asRecord(rawArgs);
+  const sessionReq = {
+    sessionId: optString(args.sessionId),
+    workspace: optString(args.workspace),
+  };
+
+  try {
+    switch (toolName) {
+      case 'ptc': {
+        const code = typeof args.code === 'string' ? args.code : '';
+        if (!code.trim()) {
+          return errResult('Missing required non-empty parameter "code".');
+        }
+        const languageRaw = optString(args.language) ?? 'ts';
+        if (languageRaw !== 'ts' && languageRaw !== 'js' && languageRaw !== 'py') {
+          return errResult(`Invalid language '${languageRaw}' (expected 'ts' | 'js' | 'py').`);
+        }
+
+        const session = await ctx.sessions.getOrCreate(sessionReq);
+        const result = await session.execPtc({
+          code,
+          language: languageRaw,
+          cwd: optString(args.cwd),
+          env: optStringMap(args.env),
+          timeoutMs: optNumber(args.timeoutMs),
+          atomic: optBool(args.atomic),
+          requestNetworkDomains: optStringArray(args.requestNetworkDomains),
+          signal,
+        });
+
+        const text = formatExecText(result);
+        const structured: Record<string, unknown> = {
+          sessionId: session.sessionId,
+          ...result,
+        };
+        return result.exitCode === 0 ? okResult(text, structured) : errResult(text, structured);
+      }
+
+      case 'exec': {
+        const script = typeof args.script === 'string' ? args.script : '';
+        if (!script.trim()) {
+          return errResult('Missing required non-empty parameter "script".');
+        }
+        const runtimeRaw = optString(args.runtime) ?? 'auto';
+        if (runtimeRaw !== 'auto' && runtimeRaw !== 'bash' && runtimeRaw !== 'os') {
+          return errResult(`Invalid runtime '${runtimeRaw}' (expected 'auto' | 'bash' | 'os').`);
+        }
+
+        const session = await ctx.sessions.getOrCreate(sessionReq);
+        const result = await session.execShell({
+          script,
+          runtime: runtimeRaw,
+          cwd: optString(args.cwd),
+          stdin: typeof args.stdin === 'string' ? args.stdin : undefined,
+          env: optStringMap(args.env),
+          timeoutMs: optNumber(args.timeoutMs),
+          atomic: optBool(args.atomic),
+          rollbackOnNonZeroExit: optBool(args.rollbackOnNonZeroExit),
+          signal,
+        });
+
+        const text = formatExecText(result);
+        const structured: Record<string, unknown> = {
+          sessionId: session.sessionId,
+          ...result,
+        };
+        return result.exitCode === 0 ? okResult(text, structured) : errResult(text, structured);
+      }
+
+      case 'ptc_discover': {
+        const action = optString(args.action);
+        const language = (optString(args.language) === 'py' ? 'py' : 'ts') as 'ts' | 'py';
+        const session = await ctx.sessions.getOrCreate(sessionReq);
+
+        if (action === 'all') {
+          const full = optBool(args.full) === true;
+          const rendered = session.cell.ptc.all({ language, full });
+          return okResult(rendered, {
+            sessionId: session.sessionId,
+            action,
+            language,
+            namespaces: session.cell.ptc.listNamespaces(),
+            catalog: rendered,
+          });
+        }
+        if (action === 'list') {
+          const ns = optString(args.namespace);
+          if (!ns) return errResult('Action "list" requires "namespace".');
+          const rendered = session.cell.ptc.listNamespace(ns, language);
+          return okResult(rendered, {
+            sessionId: session.sessionId,
+            action,
+            namespace: ns,
+            language,
+            declarations: rendered,
+          });
+        }
+        if (action === 'search') {
+          const query = optString(args.query);
+          if (!query) return errResult('Action "search" requires "query".');
+          const limit = Math.min(Math.max(1, Math.floor(optNumber(args.limit) ?? 8)), 8);
+          const ns = optString(args.namespace);
+
+          const specs = session.cell.ptc.listSpecs(ns);
+          const tokens = query
+            .toLowerCase()
+            .split(/[^a-z0-9_]+/)
+            .filter((t) => t.length > 0);
+
+          const scored = specs
+            .map((spec) => {
+              const effNs = spec.namespace ?? (spec.preset ? 'preset' : 'default');
+              const haystack = `${effNs} ${spec.name} ${spec.description ?? ''} ${JSON.stringify(
+                spec.parameters ?? {}
+              )}`.toLowerCase();
+              let score = 0;
+              for (const tok of tokens) {
+                if (spec.name.toLowerCase().includes(tok)) score += 3;
+                if (effNs.toLowerCase().includes(tok)) score += 2;
+                if (haystack.includes(tok)) score += 1;
+              }
+              return { spec, namespace: effNs, score };
+            })
+            .filter((item) => item.score > 0)
+            .sort((a, b) => b.score - a.score || a.spec.name.localeCompare(b.spec.name))
+            .slice(0, limit);
+
+          const rendered =
+            scored.length === 0
+              ? `No PTC tools matched query "${query}".`
+              : scored
+                  .map(
+                    (m) =>
+                      `- ptc.${m.namespace}.${m.spec.name}: ${
+                        m.spec.description || '(no description)'
+                      }`
+                  )
+                  .join('\n');
+
+          return okResult(rendered, {
+            sessionId: session.sessionId,
+            action,
+            query,
+            matches: scored.map((m) => ({
+              namespace: m.namespace,
+              name: m.spec.name,
+              description: m.spec.description ?? '',
+              score: m.score,
+            })),
+          });
+        }
+        if (action === 'stubs') {
+          const ns = optString(args.namespace);
+          const stubs = ns
+            ? session.cell.ptc.listNamespace(ns, language)
+            : session.cell.ptc.generateStubs(language);
+          return okResult(stubs, {
+            sessionId: session.sessionId,
+            action,
+            language,
+            ...(ns ? { namespace: ns } : {}),
+            stubs,
+          });
+        }
+        return errResult(
+          `Invalid ptc_discover action '${String(action)}' (expected 'all' | 'list' | 'search' | 'stubs').`
+        );
+      }
+
+      case 'snapshot': {
+        const action = optString(args.action);
+        const session = await ctx.sessions.getOrCreate(sessionReq);
+
+        if (action === 'create') {
+          const snap = session.createSnapshot(optString(args.label));
+          return okResult(`Created snapshot ${snap.id}${snap.name ? ` (${snap.name})` : ''}.`, {
+            sessionId: session.sessionId,
+            snapshot: snap,
+          });
+        }
+        if (action === 'list') {
+          const snapshots = session.listSnapshots();
+          const summary =
+            snapshots.length === 0
+              ? 'No active snapshots.'
+              : snapshots
+                  .map((s) => `- ${s.id}${s.name ? ` (${s.name})` : ''} @ ${new Date(s.createdAt).toISOString()}`)
+                  .join('\n');
+          return okResult(summary, { sessionId: session.sessionId, snapshots });
+        }
+        if (action === 'diff') {
+          const groups = session.diffOverlay(optString(args.guestPath));
+          const totalChanges = groups.reduce((acc, g) => acc + g.diffs.length, 0);
+          const lines =
+            totalChanges === 0
+              ? ['No staged Copy-on-Write changes.']
+              : groups.flatMap((g) =>
+                  g.diffs.map((d) => `[${g.guestPath}] ${d.kind.toUpperCase()} ${d.path}`)
+                );
+          return okResult(lines.join('\n'), {
+            sessionId: session.sessionId,
+            totalChanges,
+            groups,
+          });
+        }
+        if (action === 'rollback') {
+          const snapshotId = optString(args.snapshotId);
+          if (!snapshotId) return errResult('Action "rollback" requires "snapshotId".');
+          session.rollbackSnapshot(snapshotId);
+          return okResult(`Rolled back session '${session.sessionId}' to snapshot ${snapshotId}.`, {
+            sessionId: session.sessionId,
+            rolledBackTo: snapshotId,
+          });
+        }
+        if (action === 'commit') {
+          const res = session.commitOverlay(optString(args.guestPath));
+          return okResult(
+            `Committed overlay changes to host: +${res.added} added, ~${res.modified} modified, -${res.deleted} deleted.`,
+            { sessionId: session.sessionId, commit: res }
+          );
+        }
+        if (action === 'discard') {
+          session.discardOverlay(optString(args.guestPath));
+          return okResult('Discarded staged overlay changes.', {
+            sessionId: session.sessionId,
+            discarded: true,
+          });
+        }
+        return errResult(
+          `Invalid snapshot action '${String(action)}' (expected 'create' | 'list' | 'diff' | 'rollback' | 'commit' | 'discard').`
+        );
+      }
+
+      case 'mount': {
+        const action = optString(args.action);
+        const session = await ctx.sessions.getOrCreate(sessionReq);
+
+        if (action === 'list') {
+          const info = session.info();
+          const lines = info.mounts.map(
+            (m) => `- ${m.guestPath} [${m.kind}, ${m.mode}]${m.hostDir ? ` <- ${m.hostDir}` : ''}`
+          );
+          if (info.shadowAliases.length > 0) {
+            lines.push('Shadow Alias Mounts (Single-Overlay):');
+            for (const s of info.shadowAliases) {
+              lines.push(`  - ${s.aliasGuestPath} -> ${s.targetGuestPath}`);
+            }
+          }
+          return okResult(lines.join('\n'), {
+            sessionId: session.sessionId,
+            mounts: info.mounts,
+            shadowAliases: info.shadowAliases,
+          });
+        }
+
+        if (action === 'request') {
+          const hostDir = optString(args.hostDir);
+          if (!hostDir) return errResult('Action "request" requires "hostDir".');
+          const modeRaw = optString(args.mode) ?? 'ro';
+          if (modeRaw !== 'ro' && modeRaw !== 'cow') {
+            return errResult(`Invalid mount mode '${modeRaw}' (expected 'ro' or 'cow').`);
+          }
+          const outcome = await session.requestHostMount({
+            hostDir,
+            mode: modeRaw as HostMountMode,
+            reason: optString(args.reason),
+            signal,
+          });
+          if (!outcome.granted) {
+            return errResult(
+              `Mount request denied for '${outcome.hostDir}': ${outcome.reason ?? 'denied'}`,
+              { sessionId: session.sessionId, ...outcome }
+            );
+          }
+          return okResult(
+            `Mounted '${outcome.hostDir}' at '${outcome.guestPath}' (${outcome.mode}${
+              outcome.reused ? ', reused' : ''
+            }${outcome.upgraded ? ', upgraded ro->cow' : ''}).`,
+            { sessionId: session.sessionId, ...outcome }
+          );
+        }
+
+        if (action === 'unmount') {
+          const hostDir = optString(args.hostDir);
+          if (!hostDir) return errResult('Action "unmount" requires "hostDir" (or guestPath).');
+          const removed = session.unmountHostDir(hostDir);
+          if (!removed) {
+            return errResult(
+              `Could not unmount '${hostDir}' (not found, or protected Workspace / /tmp mount).`,
+              { sessionId: session.sessionId, unmounted: false }
+            );
+          }
+          return okResult(`Unmounted extra host mount '${hostDir}'.`, {
+            sessionId: session.sessionId,
+            unmounted: true,
+            target: hostDir,
+          });
+        }
+
+        return errResult(
+          `Invalid mount action '${String(action)}' (expected 'list' | 'request' | 'unmount').`
+        );
+      }
+
+      case 'session': {
+        const action = optString(args.action);
+
+        if (action === 'handoff_status') {
+          const entries = ctx.hub.ledger.listEntries();
+          const servers = ctx.hub.pool.listServers();
+          const lines = [
+            `Handoff Ledger: ${ctx.hub.ledger.ledgerPath}`,
+            `Adopted entries (${entries.length}):`,
+            ...(entries.length === 0
+              ? ['  (none)']
+              : entries.map(
+                  (e) =>
+                    `  - ${e.serverName} (${e.scope}, disabledInAgy=${e.disabledInAgy}) <- ${e.sourceConfigPath}`
+                )),
+            `Federated MCP connections (${servers.length}):`,
+            ...(servers.length === 0
+              ? ['  (none)']
+              : servers.map(
+                  (s) =>
+                    `  - ${s.serverName}: ${s.status} (${s.tools.length} tool(s))${
+                      s.error ? ` — ${s.error}` : ''
+                    }`
+                )),
+          ];
+          return okResult(lines.join('\n'), {
+            ledgerPath: ctx.hub.ledger.ledgerPath,
+            entries,
+            connectedServers: servers.map((s) => ({
+              serverName: s.serverName,
+              status: s.status,
+              toolCount: s.tools.length,
+              error: s.error,
+            })),
+          });
+        }
+
+        if (action === 'reset') {
+          const rebuilt = await ctx.sessions.resetSession(sessionReq);
+          const info = rebuilt.info();
+          return okResult(`Reset nanoneko session '${info.sessionId}'.`, {
+            session: info,
+          });
+        }
+
+        if (action === 'set_os_backend') {
+          const osBackend = optString(args.osBackend);
+          if (
+            osBackend !== 'auto' &&
+            osBackend !== 'native' &&
+            osBackend !== 'wasm-os' &&
+            osBackend !== 'off'
+          ) {
+            return errResult(
+              `Invalid osBackend '${String(osBackend)}' (expected 'auto' | 'native' | 'wasm-os' | 'off').`
+            );
+          }
+          const rebuilt = await ctx.sessions.resetSession({
+            ...sessionReq,
+            osBackend: osBackend as OsSandboxBackendChoice,
+          });
+          const info = rebuilt.info();
+          return okResult(
+            `Updated OS Sandbox backend for session '${info.sessionId}' to '${osBackend}' (available=${info.osSandbox.available}).`,
+            { session: info }
+          );
+        }
+
+        const session = await ctx.sessions.getOrCreate(sessionReq);
+
+        if (action === 'info') {
+          const info = session.info();
+          const lines = [
+            `Session: ${info.sessionId}`,
+            `Workspace: ${info.primaryWorkspaceHostDir} -> ${info.workspaceGuestPath}`,
+            `Sync Mode: ${info.workspaceSync}`,
+            `Network Mode: ${info.networkMode}${
+              info.grantedNetworkDomains.length > 0
+                ? ` (session grants: ${info.grantedNetworkDomains.join(', ')})`
+                : ''
+            }`,
+            `OS Sandbox: enabled=${info.osSandbox.enabled}, backend=${info.osSandbox.backend}, available=${info.osSandbox.available}, booted=${info.osSandbox.booted}`,
+            `PTC Namespaces: ${info.ptcNamespaces.join(', ') || '(none)'}`,
+            `Mounts: ${info.mounts.length} (${info.shadowAliases.length} shadow alias(es))`,
+          ];
+          if (info.warnings.length > 0) {
+            lines.push(`Warnings:\n${info.warnings.map((w) => `  - ${w}`).join('\n')}`);
+          }
+          return okResult(lines.join('\n'), { session: info });
+        }
+
+        if (action === 'set_sync_mode') {
+          const syncMode = optString(args.syncMode);
+          if (syncMode !== 'auto-commit' && syncMode !== 'staged-cow') {
+            return errResult(
+              `Invalid syncMode '${String(syncMode)}' (expected 'auto-commit' | 'staged-cow').`
+            );
+          }
+          session.setWorkspaceSyncMode(syncMode as WorkspaceSyncMode);
+          return okResult(
+            `Workspace Sync Mode for session '${session.sessionId}' set to '${syncMode}'.`,
+            { sessionId: session.sessionId, workspaceSync: syncMode }
+          );
+        }
+
+        if (action === 'set_network_mode') {
+          const networkMode = optString(args.networkMode);
+          if (
+            networkMode !== 'allow' &&
+            networkMode !== 'ask' &&
+            networkMode !== 'bypass' &&
+            networkMode !== 'deny'
+          ) {
+            return errResult(
+              `Invalid networkMode '${String(networkMode)}' (expected 'allow' | 'ask' | 'bypass' | 'deny').`
+            );
+          }
+          session.network.setMode(networkMode as NetworkPolicyMode);
+          return okResult(
+            `Network Policy Mode for session '${session.sessionId}' set to '${networkMode}'.`,
+            { sessionId: session.sessionId, networkMode }
+          );
+        }
+
+        return errResult(
+          `Invalid session action '${String(action)}' (expected 'info' | 'reset' | 'set_sync_mode' | 'set_network_mode' | 'set_os_backend' | 'handoff_status').`
+        );
+      }
+
+      default:
+        return errResult(`Unknown tool '${toolName}'.`);
+    }
+  } catch (err) {
+    return errResult(err instanceof Error ? err.message : String(err));
+  }
+}

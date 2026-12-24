@@ -1,0 +1,27 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "nanoneko",
+  "displayName": "Nanoneko",
+  "version": "0.1.0",
+  "description": "Containerless Nanocell sandbox and Programmatic Tool Calling (PTC) engine with QuickJS, Monty Python, WASI Bash, CoW snapshots, and MCP federation.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Inspect this workspace using a nanoneko PTC script and summarize key modules without bloating context",
+    "Run an isolated staged-cow experiment in nanoneko and show the overlay diff before committing",
+    "Check active nanoneko session mounts, OS sandbox availability, and federated MCP namespaces"
+  ],
+  "author": {
+    "name": "nanocell-labs",
+    "url": "https://github.com/nanocell-labs"
+  },
+  "homepage": "https://github.com/nanocell-labs/nanoneko#readme",
+  "repository": "https://github.com/nanocell-labs/nanoneko",
+  "license": "MIT",
+  "keywords": [
+    "sandbox",
+    "ptc",
+    "nanocell",
+    "wasi",
+    "mcp"
+  ]
+}
