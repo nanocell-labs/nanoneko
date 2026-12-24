@@ -1,0 +1,67 @@
+{
+  "name": "@nanocell/agy-nanoneko",
+  "version": "0.1.0",
+  "description": "A featherweight Nanocell sandbox and Programmatic Tool Calling (PTC) plugin for Google Antigravity",
+  "type": "module",
+  "license": "MIT",
+  "author": {
+    "name": "nanocell-labs",
+    "url": "https://github.com/nanocell-labs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nanocell-labs/nanoneko.git"
+  },
+  "homepage": "https://github.com/nanocell-labs/nanoneko#readme",
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "nanocell",
+    "sandbox",
+    "ptc",
+    "mcp"
+  ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "bin": {
+    "nanoneko": "./dist/cli/nanoneko-ctl.js",
+    "nanoneko-ctl": "./dist/cli/nanoneko-ctl.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "plugin",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build:ts": "tsc -p tsconfig.json",
+    "build:plugin": "node scripts/build-plugin.mjs",
+    "build": "pnpm build:ts && pnpm build:plugin",
+    "test": "vitest run",
+    "validate:plugin": "agy plugin validate --strict ./dist/plugin"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@nanocell/core": "^0.3.0",
+    "@nanocell/harness-runtime": "^0.3.0",
+    "zod": "^3.25.76"
+  },
+  "optionalDependencies": {
+    "@nanocell/runtime-wasm-os": "^0.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.8.2",
+    "vitest": "^3.2.4"
+  }
+}
