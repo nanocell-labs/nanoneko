@@ -2,15 +2,21 @@ import { PtcReply } from '@nanocell/core';
 import type { FederatedMcpServerSpec } from '../config/schema.js';
 import type { SandboxSession } from '../session/sandbox-session.js';
 import { HandoffLedger } from './handoff-ledger.js';
-import { McpClientPool, type ConnectedMcpServer } from './mcp-client-pool.js';
+import {
+  McpClientPool,
+  type ConnectedMcpServer,
+  type DesiredMcpServerEntry,
+} from './mcp-client-pool.js';
 
 /**
  * Coordinates downstream **Federated MCP Servers** (explicit config + adopted Handoff
- * Ledger entries) and binds them into each active {@link SandboxSession}'s `ptc` catalog.
+ * Ledger entries) and binds each active {@link SandboxSession}'s own servers into its
+ * `ptc` catalog without disconnecting or leaking servers belonging to other sessions.
  */
 export class McpFederationHub {
   readonly pool: McpClientPool;
   readonly ledger: HandoffLedger;
+  private readonly sessionSpecs = new Map<string, Readonly<Record<string, FederatedMcpServerSpec>>>();
 
   constructor(opts: { pool?: McpClientPool; ledger?: HandoffLedger } = {}) {
     this.pool = opts.pool ?? new McpClientPool();
@@ -18,23 +24,28 @@ export class McpFederationHub {
   }
 
   /**
-   * Merge explicit config servers with adopted Handoff Ledger servers (explicit config
-   * wins on name collision), reconcile downstream MCP connections, and bind all tools
-   * onto the target {@link SandboxSession}.
+   * Merge explicit config servers with adopted Handoff Ledger servers scoped to this
+   * session's Workspace (explicit config wins on name collision), reconcile the shared
+   * pool against all active sessions, and bind only this session's servers onto `session`.
    */
   async bindSession(session: SandboxSession): Promise<ConnectedMcpServer[]> {
     const merged: Record<string, FederatedMcpServerSpec> = {
-      ...this.ledger.getAdoptedServerSpecs(),
+      ...this.ledger.getAdoptedServerSpecs(session.primaryWorkspaceHostDir),
       ...session.config.mcpServers,
     };
 
-    await this.pool.syncServers(merged);
-    const connected = this.pool.listServers();
+    this.sessionSpecs.set(session.sessionId, merged);
+    await this.reconcilePool();
 
     this.registerPresetPtcTools(session);
 
-    for (const srv of connected) {
+    const sessionServers: ConnectedMcpServer[] = [];
+    for (const [serverName, spec] of Object.entries(merged)) {
+      const srv = this.pool.getServer(serverName, spec);
+      if (!srv) continue;
+      sessionServers.push(srv);
       if (srv.status !== 'connected' || srv.tools.length === 0) continue;
+
       session.cell.ptc.unregisterNamespace(srv.serverName);
       session.cell.ptc.registerMcp(
         {
@@ -43,32 +54,48 @@ export class McpFederationHub {
           tools: [...srv.tools],
         },
         async (req) => {
-          const rawName = req.name ?? '';
-          const toolName = rawName.includes('.')
-            ? rawName.slice(rawName.indexOf('.') + 1)
-            : rawName;
+          // `PtcToolBus.dispatch` already populates `req.name` with the unqualified MCP tool name.
+          const toolName = req.name || req.tool;
           return this.pool.callTool(
             srv.serverName,
             toolName,
             (req.args ?? {}) as Record<string, unknown>,
-            req.signal
+            req.signal,
+            srv.spec
           );
         }
       );
     }
 
-    return connected;
+    return sessionServers;
+  }
+
+  async unbindSession(sessionId: string): Promise<void> {
+    if (!this.sessionSpecs.delete(sessionId)) return;
+    await this.reconcilePool();
   }
 
   async close(): Promise<void> {
+    this.sessionSpecs.clear();
     await this.pool.closeAll();
+  }
+
+  private async reconcilePool(): Promise<void> {
+    const union: DesiredMcpServerEntry[] = [];
+    for (const specs of this.sessionSpecs.values()) {
+      for (const [serverName, spec] of Object.entries(specs)) {
+        union.push({ serverName, spec });
+      }
+    }
+    await this.pool.syncServerEntries(union);
   }
 
   private registerPresetPtcTools(session: SandboxSession): void {
     session.cell.ptc.registerPreset([
       {
         name: 'sessionInfo',
-        description: 'Inspect active nanoneko session mounts, sync mode, network mode, and OS sandbox state.',
+        description:
+          'Inspect active nanoneko session mounts, sync mode, network mode, and OS sandbox state.',
         parameters: { type: 'object', properties: {} },
         execute: () => PtcReply.json(session.info()),
       },

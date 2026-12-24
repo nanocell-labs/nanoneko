@@ -1,9 +1,11 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  canonicalizePath,
   getGlobalAgyMcpConfigPath,
   getHandoffLedgerPath,
   getWorkspaceAgyMcpConfigPath,
+  writeJsonAtomic,
 } from '../config/defaults.js';
 import type { FederatedMcpServerSpec } from '../config/schema.js';
 
@@ -133,11 +135,13 @@ export function parseJsonc(raw: string): unknown {
   return JSON.parse(cleaned);
 }
 
-function writeJsonAtomic(filePath: string, payload: unknown): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmpPath, filePath);
+function makeLedgerEntryKey(
+  serverName: string,
+  scope: 'global' | 'workspace',
+  sourceConfigPath: string
+): string {
+  if (scope === 'global') return serverName;
+  return `workspace:${canonicalizePath(sourceConfigPath)}::${serverName}`;
 }
 
 interface RawAgyMcpConfig {
@@ -158,7 +162,8 @@ function readAgyMcpConfig(configPath: string): RawAgyMcpConfig {
 
 function extractFederatedSpec(
   serverName: string,
-  raw: Record<string, unknown>
+  raw: Record<string, unknown>,
+  baseDir?: string
 ): FederatedMcpServerSpec {
   if (raw.oauth !== undefined) {
     throw new Error(
@@ -216,7 +221,8 @@ function extractFederatedSpec(
         if (typeof v === 'string') env[k] = v;
       }
     }
-    const cwd = typeof raw.cwd === 'string' && raw.cwd.trim() ? raw.cwd.trim() : undefined;
+    const rawCwd = typeof raw.cwd === 'string' && raw.cwd.trim() ? raw.cwd.trim() : undefined;
+    const cwd = rawCwd ? (baseDir ? path.resolve(baseDir, rawCwd) : rawCwd) : undefined;
     return {
       type: 'stdio',
       command: raw.command.trim(),
@@ -254,27 +260,61 @@ export class HandoffLedger {
     if (!fs.existsSync(this.ledgerPath)) {
       return { version: 1, entries: {} };
     }
+    let parsed: Partial<HandoffLedgerFile>;
     try {
-      const parsed = JSON.parse(fs.readFileSync(this.ledgerPath, 'utf8')) as Partial<HandoffLedgerFile>;
-      if (parsed.version === 1 && parsed.entries && typeof parsed.entries === 'object') {
-        return { version: 1, entries: { ...parsed.entries } };
-      }
-    } catch {
-      // Corrupt ledger treated carefully by callers
+      parsed = JSON.parse(fs.readFileSync(this.ledgerPath, 'utf8')) as Partial<HandoffLedgerFile>;
+    } catch (err) {
+      throw new Error(
+        `Failed to parse Handoff Ledger at '${this.ledgerPath}': ${
+          err instanceof Error ? err.message : String(err)
+        }. Repair or inspect the file before modifying handoff state.`
+      );
     }
-    return { version: 1, entries: {} };
+    if (
+      parsed.version !== 1 ||
+      !parsed.entries ||
+      typeof parsed.entries !== 'object' ||
+      Array.isArray(parsed.entries)
+    ) {
+      throw new Error(
+        `Unsupported or corrupt Handoff Ledger format at '${this.ledgerPath}' (expected version 1).`
+      );
+    }
+    return { version: 1, entries: { ...parsed.entries } };
   }
 
   listEntries(): HandoffEntry[] {
-    return Object.values(this.readLedger().entries).sort((a, b) =>
-      a.serverName.localeCompare(b.serverName)
+    return Object.values(this.readLedger().entries).sort(
+      (a, b) =>
+        a.serverName.localeCompare(b.serverName) ||
+        a.sourceConfigPath.localeCompare(b.sourceConfigPath)
     );
   }
 
-  getAdoptedServerSpecs(): Record<string, FederatedMcpServerSpec> {
+  /**
+   * Return adopted server specs applicable to `workspaceDir`: all global entries plus
+   * workspace-scoped entries whose canonical `workspaceDir` matches `workspaceDir`.
+   */
+  getAdoptedServerSpecs(workspaceDir?: string): Record<string, FederatedMcpServerSpec> {
     const out: Record<string, FederatedMcpServerSpec> = {};
-    for (const entry of this.listEntries()) {
-      out[entry.serverName] = entry.spec;
+    const canonicalWs = workspaceDir ? canonicalizePath(workspaceDir) : undefined;
+    const entries = this.listEntries();
+
+    for (const entry of entries) {
+      if (entry.scope === 'global') {
+        out[entry.serverName] = entry.spec;
+      }
+    }
+    if (canonicalWs) {
+      for (const entry of entries) {
+        if (
+          entry.scope === 'workspace' &&
+          entry.workspaceDir &&
+          canonicalizePath(entry.workspaceDir) === canonicalWs
+        ) {
+          out[entry.serverName] = entry.spec;
+        }
+      }
     }
     return out;
   }
@@ -308,9 +348,29 @@ export class HandoffLedger {
     }
 
     const rawServer = servers[serverName]!;
-    const spec = extractFederatedSpec(serverName, rawServer);
+    const spec = extractFederatedSpec(
+      serverName,
+      rawServer,
+      opts.workspaceDir ? path.resolve(opts.workspaceDir) : undefined
+    );
     const ledger = this.readLedger();
-    const existing = ledger.entries[serverName];
+    const entryKey = makeLedgerEntryKey(serverName, scope, sourceConfigPath);
+
+    // Also match legacy v1 entries that stored workspace servers under bare `serverName`.
+    const canonicalSource = canonicalizePath(sourceConfigPath);
+    let legacyKey: string | undefined;
+    let existing = ledger.entries[entryKey];
+    if (!existing && scope === 'workspace') {
+      const legacyCandidate = ledger.entries[serverName];
+      if (
+        legacyCandidate &&
+        canonicalizePath(legacyCandidate.sourceConfigPath) === canonicalSource
+      ) {
+        existing = legacyCandidate;
+        legacyKey = serverName;
+      }
+    }
+
     const disableInAgy = opts.disableInAgy === true;
 
     // Preserve the true original `disabled` state across idempotent re-adoptions
@@ -332,7 +392,10 @@ export class HandoffLedger {
     };
 
     // Persist the ledger FIRST so we can always recover even if an error happens later
-    ledger.entries[serverName] = entry;
+    if (legacyKey && legacyKey !== entryKey) {
+      delete ledger.entries[legacyKey];
+    }
+    ledger.entries[entryKey] = entry;
     writeJsonAtomic(this.ledgerPath, ledger);
 
     if (disableInAgy && rawServer.disabled !== true) {
@@ -357,12 +420,25 @@ export class HandoffLedger {
 
   /**
    * Release a single adopted server, restoring its original `disabled` state in
-   * Antigravity's `mcp_config.json` and removing it from the Handoff Ledger.
+   * Antigravity's `mcp_config.json` and removing it from the Handoff Ledger only
+   * when restoration succeeds (or the target config/server is already absent).
    */
-  release(serverName: string): RestoreEntryOutcome {
+  release(serverName: string, opts: { workspaceDir?: string } = {}): RestoreEntryOutcome {
     const ledger = this.readLedger();
-    const entry = ledger.entries[serverName];
-    if (!entry) {
+    const canonicalWs = opts.workspaceDir ? canonicalizePath(opts.workspaceDir) : undefined;
+    const matches = Object.entries(ledger.entries).filter(([, entry]) => {
+      if (entry.serverName !== serverName) return false;
+      if (canonicalWs) {
+        return (
+          entry.scope === 'workspace' &&
+          entry.workspaceDir !== undefined &&
+          canonicalizePath(entry.workspaceDir) === canonicalWs
+        );
+      }
+      return true;
+    });
+
+    if (matches.length === 0) {
       return {
         serverName,
         sourceConfigPath: '',
@@ -371,26 +447,38 @@ export class HandoffLedger {
       };
     }
 
+    if (matches.length > 1) {
+      const paths = matches.map(([, e]) => e.sourceConfigPath).join(', ');
+      return {
+        serverName,
+        sourceConfigPath: '',
+        status: 'error',
+        message: `Multiple adopted entries match '${serverName}' (${paths}). Pass --workspace <path> to disambiguate.`,
+      };
+    }
+
+    const [entryKey, entry] = matches[0]!;
     const outcome = this.restoreEntryInConfig(entry);
-    delete ledger.entries[serverName];
-    writeJsonAtomic(this.ledgerPath, ledger);
+    if (outcome.status !== 'error') {
+      delete ledger.entries[entryKey];
+      writeJsonAtomic(this.ledgerPath, ledger);
+    }
     return outcome;
   }
 
   /**
    * Restore all handed-off servers recorded in the Handoff Ledger back to their
-   * pre-handoff Antigravity `mcp_config.json` state and clear the ledger.
+   * pre-handoff Antigravity `mcp_config.json` state and clear restored entries.
    */
   restoreAll(): RestoreEntryOutcome[] {
     const ledger = this.readLedger();
-    const entries = Object.values(ledger.entries);
     const outcomes: RestoreEntryOutcome[] = [];
 
-    for (const entry of entries) {
+    for (const [entryKey, entry] of Object.entries(ledger.entries)) {
       const outcome = this.restoreEntryInConfig(entry);
       outcomes.push(outcome);
       if (outcome.status !== 'error') {
-        delete ledger.entries[entry.serverName];
+        delete ledger.entries[entryKey];
       }
     }
 

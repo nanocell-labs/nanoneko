@@ -17,14 +17,25 @@ export interface ConnectedMcpServer {
   readonly error?: string;
 }
 
-interface ActiveClientHandle {
+export interface DesiredMcpServerEntry {
   readonly serverName: string;
   readonly spec: FederatedMcpServerSpec;
-  readonly specKey: string;
+}
+
+interface ActiveClientHandle {
+  readonly poolKey: string;
+  readonly serverName: string;
+  readonly spec: FederatedMcpServerSpec;
   readonly client: Client;
   readonly transport: StdioClientTransport | StreamableHTTPClientTransport;
   readonly tools: PtcMcpToolDefinition[];
   readonly description?: string;
+}
+
+const MAX_STDERR_DIAGNOSTIC_BYTES = 2048;
+
+export function makeMcpPoolKey(serverName: string, spec: FederatedMcpServerSpec): string {
+  return `${serverName}\0${JSON.stringify(spec)}`;
 }
 
 function filterTools(
@@ -92,109 +103,188 @@ function mapMcpToolResultToPtcReply(result: {
  */
 export class McpClientPool {
   private readonly active = new Map<string, ActiveClientHandle>();
-  private readonly errors = new Map<string, { spec: FederatedMcpServerSpec; error: string }>();
+  private readonly connecting = new Map<string, Promise<void>>();
+  private readonly errors = new Map<
+    string,
+    { serverName: string; spec: FederatedMcpServerSpec; error: string }
+  >();
 
   async syncServers(servers: Readonly<Record<string, FederatedMcpServerSpec>>): Promise<void> {
-    const desiredNames = new Set(Object.keys(servers));
+    const entries: DesiredMcpServerEntry[] = Object.entries(servers).map(([serverName, spec]) => ({
+      serverName,
+      spec,
+    }));
+    await this.syncServerEntries(entries);
+  }
 
-    // Close removed or changed servers
-    for (const [name, handle] of Array.from(this.active.entries())) {
-      const nextSpec = servers[name];
-      if (!desiredNames.has(name) || JSON.stringify(nextSpec) !== handle.specKey) {
-        await this.disconnectServer(name);
+  async syncServerEntries(entries: readonly DesiredMcpServerEntry[]): Promise<void> {
+    const desired = new Map<string, DesiredMcpServerEntry>();
+    for (const entry of entries) {
+      desired.set(makeMcpPoolKey(entry.serverName, entry.spec), entry);
+    }
+
+    // Close handles no longer needed by any active session.
+    for (const poolKey of Array.from(this.active.keys())) {
+      if (!desired.has(poolKey)) {
+        await this.disconnectByKey(poolKey);
       }
     }
 
-    // Clear stale error records for removed servers
-    for (const name of Array.from(this.errors.keys())) {
-      if (!desiredNames.has(name)) {
-        this.errors.delete(name);
+    for (const poolKey of Array.from(this.errors.keys())) {
+      if (!desired.has(poolKey)) {
+        this.errors.delete(poolKey);
       }
     }
 
-    // Connect missing servers in parallel with isolated failure handling
-    const toConnect = Object.entries(servers).filter(([name]) => !this.active.has(name));
+    // Connect missing servers in parallel with isolated failure handling.
+    const toConnect = Array.from(desired.values()).filter(
+      (entry) => !this.active.has(makeMcpPoolKey(entry.serverName, entry.spec))
+    );
     await Promise.all(
-      toConnect.map(([name, spec]) => this.connectServer(name, spec))
+      toConnect.map((entry) => this.connectServer(entry.serverName, entry.spec))
     );
   }
 
   async connectServer(serverName: string, spec: FederatedMcpServerSpec): Promise<void> {
-    const specKey = JSON.stringify(spec);
-    const existing = this.active.get(serverName);
-    if (existing && existing.specKey === specKey) {
+    const poolKey = makeMcpPoolKey(serverName, spec);
+    if (this.active.has(poolKey)) {
       return;
     }
-    if (existing) {
-      await this.disconnectServer(serverName);
+
+    const inflight = this.connecting.get(poolKey);
+    if (inflight) {
+      return inflight;
     }
 
-    const client = new Client(
-      { name: 'nanoneko-federation', version: '0.1.0' },
-      { capabilities: {} }
-    );
+    const task = (async () => {
+      const client = new Client(
+        { name: 'nanoneko-federation', version: '0.1.0' },
+        { capabilities: {} }
+      );
 
-    let transport: StdioClientTransport | StreamableHTTPClientTransport;
-    try {
-      if (spec.type === 'stdio') {
-        transport = new StdioClientTransport({
-          command: spec.command,
-          args: spec.args ? [...spec.args] : [],
-          env: spec.env ? { ...process.env, ...spec.env } as Record<string, string> : undefined,
-          cwd: spec.cwd,
-          stderr: 'pipe',
-        });
-      } else {
-        transport = new StreamableHTTPClientTransport(new URL(spec.url), {
-          requestInit: spec.headers
-            ? { headers: { ...spec.headers } }
-            : undefined,
-        });
-      }
+      let transport: StdioClientTransport | StreamableHTTPClientTransport;
+      let startupStderr = '';
+      let collectingStartupStderr = true;
 
-      await client.connect(transport);
-      const listed = await client.listTools();
-      const rawTools: PtcMcpToolDefinition[] = listed.tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description ?? '',
-        inputSchema: tool.inputSchema as Record<string, unknown>,
-        ...(tool.outputSchema
-          ? { outputSchema: tool.outputSchema as Record<string, unknown> }
-          : {}),
-      }));
-
-      const tools = filterTools(rawTools, spec);
-      this.errors.delete(serverName);
-      this.active.set(serverName, {
-        serverName,
-        spec,
-        specKey,
-        client,
-        transport,
-        tools,
-        description: spec.description,
-      });
-    } catch (err) {
       try {
-        await client.close();
-      } catch {
-        // ignore close failure
+        if (spec.type === 'stdio') {
+          transport = new StdioClientTransport({
+            command: spec.command,
+            args: spec.args ? [...spec.args] : [],
+            env: spec.env ? ({ ...process.env, ...spec.env } as Record<string, string>) : undefined,
+            cwd: spec.cwd,
+            stderr: 'pipe',
+          });
+          // Continuously drain piped stderr so verbose downstream MCP servers never deadlock
+          // on a full OS pipe buffer; retain only a bounded snippet during startup for diagnostics.
+          transport.stderr?.on('data', (chunk: Buffer | string) => {
+            if (!collectingStartupStderr) return;
+            const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+            startupStderr = (startupStderr + text).slice(-MAX_STDERR_DIAGNOSTIC_BYTES);
+          });
+        } else {
+          transport = new StreamableHTTPClientTransport(new URL(spec.url), {
+            requestInit: spec.headers ? { headers: { ...spec.headers } } : undefined,
+          });
+        }
+
+        await client.connect(transport);
+        const listed = await client.listTools();
+        collectingStartupStderr = false;
+        startupStderr = '';
+
+        const rawTools: PtcMcpToolDefinition[] = listed.tools.map((tool) => ({
+          name: tool.name,
+          description: tool.description ?? '',
+          inputSchema: tool.inputSchema as Record<string, unknown>,
+          ...(tool.outputSchema
+            ? { outputSchema: tool.outputSchema as Record<string, unknown> }
+            : {}),
+        }));
+
+        const tools = filterTools(rawTools, spec);
+        const handle: ActiveClientHandle = {
+          poolKey,
+          serverName,
+          spec,
+          client,
+          transport,
+          tools,
+          description: spec.description,
+        };
+
+        const markClosed = () => {
+          if (this.active.get(poolKey) === handle) {
+            this.active.delete(poolKey);
+          }
+        };
+        transport.onclose = markClosed;
+        client.onclose = markClosed;
+
+        this.errors.delete(poolKey);
+        this.active.set(poolKey, handle);
+      } catch (err) {
+        collectingStartupStderr = false;
+        try {
+          await client.close();
+        } catch {
+          // ignore close failure
+        }
+        const baseMessage = err instanceof Error ? err.message : String(err);
+        const detail = startupStderr.trim();
+        const message = detail ? `${baseMessage} (stderr: ${detail})` : baseMessage;
+        this.errors.set(poolKey, { serverName, spec, error: message });
       }
-      const message = err instanceof Error ? err.message : String(err);
-      this.errors.set(serverName, { spec, error: message });
+    })();
+
+    this.connecting.set(poolKey, task);
+    try {
+      await task;
+    } finally {
+      if (this.connecting.get(poolKey) === task) {
+        this.connecting.delete(poolKey);
+      }
     }
   }
 
   async disconnectServer(serverName: string): Promise<void> {
-    const handle = this.active.get(serverName);
-    this.active.delete(serverName);
-    this.errors.delete(serverName);
-    if (!handle) return;
-    try {
-      await handle.client.close();
-    } catch {
-      // ignore teardown errors
+    const keys = Array.from(this.active.values())
+      .filter((h) => h.serverName === serverName)
+      .map((h) => h.poolKey);
+    for (const key of keys) {
+      await this.disconnectByKey(key);
     }
+    for (const [key, info] of Array.from(this.errors.entries())) {
+      if (info.serverName === serverName) {
+        this.errors.delete(key);
+      }
+    }
+  }
+
+  getServer(serverName: string, spec: FederatedMcpServerSpec): ConnectedMcpServer | undefined {
+    const poolKey = makeMcpPoolKey(serverName, spec);
+    const handle = this.active.get(poolKey);
+    if (handle) {
+      return {
+        serverName: handle.serverName,
+        spec: handle.spec,
+        status: 'connected',
+        description: handle.description,
+        tools: handle.tools,
+      };
+    }
+    const errInfo = this.errors.get(poolKey);
+    if (errInfo) {
+      return {
+        serverName: errInfo.serverName,
+        spec: errInfo.spec,
+        status: 'error',
+        description: errInfo.spec.description,
+        tools: [],
+        error: errInfo.error,
+      };
+    }
+    return undefined;
   }
 
   listServers(): ConnectedMcpServer[] {
@@ -208,9 +298,9 @@ export class McpClientPool {
         tools: handle.tools,
       });
     }
-    for (const [serverName, info] of this.errors.entries()) {
+    for (const info of this.errors.values()) {
       out.push({
-        serverName,
+        serverName: info.serverName,
         spec: info.spec,
         status: 'error',
         description: info.spec.description,
@@ -225,11 +315,18 @@ export class McpClientPool {
     serverName: string,
     toolName: string,
     args: Record<string, unknown>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    spec?: FederatedMcpServerSpec
   ): Promise<PtcToolResponse> {
-    const handle = this.active.get(serverName);
+    const poolKey = spec ? makeMcpPoolKey(serverName, spec) : undefined;
+    const handle = poolKey
+      ? this.active.get(poolKey)
+      : Array.from(this.active.values()).find((h) => h.serverName === serverName);
+
     if (!handle) {
-      const errInfo = this.errors.get(serverName);
+      const errInfo = poolKey
+        ? this.errors.get(poolKey)
+        : Array.from(this.errors.values()).find((e) => e.serverName === serverName);
       return PtcReply.error(
         errInfo
           ? `Federated MCP server '${serverName}' is unavailable: ${errInfo.error}`
@@ -250,19 +347,35 @@ export class McpClientPool {
           timeout: timeoutMs,
         }
       );
-      return mapMcpToolResultToPtcReply(res as {
-        content?: unknown;
-        structuredContent?: unknown;
-        isError?: unknown;
-      });
+      return mapMcpToolResultToPtcReply(
+        res as {
+          content?: unknown;
+          structuredContent?: unknown;
+          isError?: unknown;
+        }
+      );
     } catch (err) {
       return PtcReply.error(err instanceof Error ? err.message : String(err));
     }
   }
 
   async closeAll(): Promise<void> {
-    const names = Array.from(this.active.keys());
-    await Promise.all(names.map((name) => this.disconnectServer(name)));
+    const keys = Array.from(this.active.keys());
+    await Promise.all(keys.map((key) => this.disconnectByKey(key)));
     this.errors.clear();
+  }
+
+  private async disconnectByKey(poolKey: string): Promise<void> {
+    const handle = this.active.get(poolKey);
+    this.active.delete(poolKey);
+    this.errors.delete(poolKey);
+    if (!handle) return;
+    handle.transport.onclose = undefined;
+    handle.client.onclose = undefined;
+    try {
+      await handle.client.close();
+    } catch {
+      // ignore teardown errors
+    }
   }
 }

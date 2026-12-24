@@ -69,6 +69,10 @@ export function createNanonekoMcpServer(
       await hub.bindSession(session);
       await opts.sessionManagerOptions?.onSessionCreated?.(session);
     },
+    onSessionDisposed: (sessionId) => {
+      void hub.unbindSession(sessionId);
+      opts.sessionManagerOptions?.onSessionDisposed?.(sessionId);
+    },
   });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({

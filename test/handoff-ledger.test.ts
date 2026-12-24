@@ -118,4 +118,80 @@ describe('HandoffLedger and nanoneko-ctl restore flow', () => {
     expect(agyCalls).toEqual([['plugin', 'uninstall', 'nanoneko']]);
     expect(ledger.listEntries()).toHaveLength(0);
   });
+
+  it('isolates same-name workspace entries, retains ledger records on release error, rejects corrupt ledgers, and handles --workspace before serverName', () => {
+    const tmp = makeTempDir('nanoneko-handoff-ws-');
+    const ledgerPath = path.join(tmp, 'handoff.json');
+    const wsA = path.join(tmp, 'ws-a');
+    const wsB = path.join(tmp, 'ws-b');
+    fs.mkdirSync(path.join(wsA, '.agents'), { recursive: true });
+    fs.mkdirSync(path.join(wsB, '.agents'), { recursive: true });
+
+    const cfgA = path.join(wsA, '.agents', 'mcp_config.json');
+    const cfgB = path.join(wsB, '.agents', 'mcp_config.json');
+    fs.writeFileSync(
+      cfgA,
+      JSON.stringify({ mcpServers: { db: { command: 'node', args: ['a.js'], cwd: './sub' } } }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      cfgB,
+      JSON.stringify({ mcpServers: { db: { command: 'node', args: ['b.js'] } } }),
+      'utf8'
+    );
+
+    const ledger = new HandoffLedger({
+      ledgerPath,
+      globalAgyMcpConfigPath: path.join(tmp, 'global-missing.json'),
+    });
+
+    // CLI flag `--workspace` placed BEFORE `<server-name>` must parse cleanly
+    const adoptA = runNanonekoCtl(['mcp', 'adopt', '--workspace', wsA, 'db', '--disable-agy'], {
+      ledger,
+    });
+    expect(adoptA.exitCode, adoptA.stderr).toBe(0);
+    const adoptB = runNanonekoCtl(['mcp', 'adopt', 'db', '--workspace', wsB, '--disable-agy'], {
+      ledger,
+    });
+    expect(adoptB.exitCode, adoptB.stderr).toBe(0);
+
+    // Both entries coexist and are scoped strictly to their own workspaces
+    expect(ledger.listEntries()).toHaveLength(2);
+    expect(ledger.getAdoptedServerSpecs(wsA).db).toMatchObject({
+      type: 'stdio',
+      args: ['a.js'],
+      cwd: path.resolve(wsA, 'sub'),
+    });
+    expect(ledger.getAdoptedServerSpecs(wsB).db).toMatchObject({
+      type: 'stdio',
+      args: ['b.js'],
+    });
+    expect(ledger.getAdoptedServerSpecs(path.join(tmp, 'other'))).toEqual({});
+
+    // Ambiguous release without `--workspace` returns error and keeps both entries
+    const ambiguous = ledger.release('db');
+    expect(ambiguous.status).toBe('error');
+    expect(ledger.listEntries()).toHaveLength(2);
+
+    // If target config is corrupt during release, the ledger entry MUST be retained for retry
+    fs.writeFileSync(cfgA, '{corrupt json', 'utf8');
+    const failedRelease = ledger.release('db', { workspaceDir: wsA });
+    expect(failedRelease.status).toBe('error');
+    expect(ledger.listEntries()).toHaveLength(2);
+
+    // Repair cfgA and retry release -> succeeds and deletes only wsA entry
+    fs.writeFileSync(
+      cfgA,
+      JSON.stringify({ mcpServers: { db: { command: 'node', args: ['a.js'], disabled: true } } }),
+      'utf8'
+    );
+    const okRelease = runNanonekoCtl(['mcp', 'release', '--workspace', wsA, 'db'], { ledger });
+    expect(okRelease.exitCode, okRelease.stderr).toBe(0);
+    expect(ledger.listEntries()).toHaveLength(1);
+    expect('disabled' in JSON.parse(fs.readFileSync(cfgA, 'utf8')).mcpServers.db).toBe(false);
+
+    // Corrupt ledger file must throw rather than being silently overwritten
+    fs.writeFileSync(ledgerPath, '{not valid json', 'utf8');
+    expect(() => ledger.readLedger()).toThrow(/Failed to parse Handoff Ledger/i);
+  });
 });

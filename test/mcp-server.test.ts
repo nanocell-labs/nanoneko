@@ -3,7 +3,16 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { afterEach, describe, expect, it } from 'vitest';
+import { HandoffLedger } from '../src/federation/handoff-ledger.js';
+import { McpFederationHub } from '../src/federation/ptc-hub.js';
+import {
+  createMcpMountApprovalPrompt,
+  createMcpNetworkApprovalPrompt,
+} from '../src/server/elicitation.js';
+import { SessionManager } from '../src/session/session-manager.js';
+import { SessionBindingRegistry } from '../src/session/session-registry.js';
 
 const tmpDirs: string[] = [];
 const clients: Client[] = [];
@@ -38,7 +47,8 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
     fs.mkdirSync(configDir, { recursive: true });
     fs.writeFileSync(path.join(ws, 'items.json'), JSON.stringify({ items: [3, 1, 2] }), 'utf8');
 
-    // Create a minimal downstream stdio MCP server to test real MCP-to-PTC federation!
+    // Create a minimal downstream stdio MCP server to test real MCP-to-PTC federation,
+    // including dotted tool names and >128 KiB stderr output (pipe backpressure safety).
     const mockMcpScript = path.join(tmp, 'mock-downstream-mcp.mjs');
     fs.writeFileSync(
       mockMcpScript,
@@ -49,12 +59,18 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
         '  if (!line.trim()) return;',
         '  const msg = JSON.parse(line);',
         '  if (msg.method === "initialize") {',
+        '    process.stderr.write("x".repeat(131072) + "\\n");',
         '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "mock-echo", version: "1.0.0" } } }) + "\\n");',
         '  } else if (msg.method === "tools/list") {',
-        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: [{ name: "echo", description: "Echo uppercase text", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } }] } }) + "\\n");',
+        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: [{ name: "echo", description: "Echo uppercase text", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } }, { name: "v1.echo", description: "Dotted tool name echo", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } }] } }) + "\\n");',
         '  } else if (msg.method === "tools/call") {',
+        '    const name = String(msg.params?.name ?? "");',
         '    const txt = String(msg.params?.arguments?.text ?? "").toUpperCase();',
-        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: JSON.stringify({ echoed: txt }) }] } }) + "\\n");',
+        '    if (name !== "echo" && name !== "v1.echo") {',
+        '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { isError: true, content: [{ type: "text", text: "unknown tool: " + name }] } }) + "\\n");',
+        '      return;',
+        '    }',
+        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: JSON.stringify({ tool: name, echoed: txt }) }] } }) + "\\n");',
         '  }',
         '});',
       ].join('\n'),
@@ -129,6 +145,10 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
           const raw = JSON.parse(fs.readFile('/home/agent/workspace/items.json'));
           const sorted = raw.items.sort((a: number, b: number) => a - b);
           const reply = await ptc.mock_echo.echo({ text: 'hello-ts-' + sorted.join('') });
+          const dotted = await ptc.call('mock_echo.v1.echo', { text: 'dot-ok' });
+          if (!dotted.ok || dotted.data.tool !== 'v1.echo') {
+            throw new Error('Dotted tool dispatch failed: ' + JSON.stringify(dotted));
+          }
           fs.writeFile('/home/agent/workspace/ts-out.txt', reply.data.echoed + '\\n');
           return reply.data.echoed;
         `,
@@ -207,5 +227,165 @@ res['data']['echoed']
       arguments: { action: 'diff', sessionId: 'e2e-1' },
     });
     expect(JSON.stringify(diffAfterRollback.content)).toContain('No staged Copy-on-Write changes');
+  });
+
+  it('prevents unapproved workspace overrides on existing sessions, serializes parallel initialization, isolates multi-session MCP servers, and tests elicitation handlers', async () => {
+    const tmp = makeTempDir('nanoneko-isolation-');
+    const wsA = path.join(tmp, 'ws-a');
+    const wsB = path.join(tmp, 'ws-b');
+    const outside = path.join(tmp, 'outside-secret');
+    fs.mkdirSync(path.join(wsA, '.agents'), { recursive: true });
+    fs.mkdirSync(wsB, { recursive: true });
+    fs.mkdirSync(outside, { recursive: true });
+
+    const mockServer = path.join(tmp, 'mock-a.mjs');
+    fs.writeFileSync(
+      mockServer,
+      [
+        "import * as readline from 'node:readline';",
+        'const rl = readline.createInterface({ input: process.stdin });',
+        'rl.on("line", (line) => {',
+        '  if (!line.trim()) return;',
+        '  const msg = JSON.parse(line);',
+        '  if (msg.method === "initialize") {',
+        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "only-a", version: "1.0.0" } } }) + "\\n");',
+        '  } else if (msg.method === "tools/list") {',
+        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: [{ name: "ping", description: "Ping A", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");',
+        '  } else if (msg.method === "tools/call") {',
+        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "pong-a" }] } }) + "\\n");',
+        '  }',
+        '});',
+      ].join('\n'),
+      'utf8'
+    );
+
+    const userCfg = path.join(tmp, 'config.toml');
+    fs.writeFileSync(
+      userCfg,
+      `trusted_projects = ["${wsA.replace(/\\/g, '/')}"]\n`,
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(wsA, '.agents', 'nanoneko.toml'),
+      [
+        '[mcp.servers.only_a]',
+        'command = "node"',
+        `args = ["${mockServer.replace(/\\/g, '/')}"]`,
+      ].join('\n'),
+      'utf8'
+    );
+
+    const registry = new SessionBindingRegistry(path.join(tmp, 'sessions'));
+    registry.writeBinding({
+      sessionId: 'sess-a',
+      rootConversationId: 'sess-a',
+      conversationId: 'sess-a',
+      workspacePaths: [wsA],
+      cwd: wsA,
+      updatedAt: Date.now(),
+    });
+
+    const hub = new McpFederationHub({
+      ledger: new HandoffLedger({
+        ledgerPath: path.join(tmp, 'handoff.json'),
+        globalAgyMcpConfigPath: path.join(tmp, 'agy-missing.json'),
+      }),
+    });
+
+    let initCount = 0;
+    const manager = new SessionManager({
+      registry,
+      configPath: userCfg,
+      env: {},
+      homeDir: tmp,
+      onSessionCreated: async (session) => {
+        initCount++;
+        await hub.bindSession(session);
+      },
+      onSessionDisposed: (sid) => {
+        void hub.unbindSession(sid);
+      },
+    });
+
+    try {
+      // Parallel first-turn calls must share one initialization and see federated tools ready
+      const [s1, s2] = await Promise.all([
+        manager.getOrCreate({ sessionId: 'sess-a', workspace: outside }),
+        manager.getOrCreate({ sessionId: 'sess-a' }),
+      ]);
+      expect(s1).toBe(s2);
+      expect(initCount).toBe(1);
+      expect(s1.cell.ptc.listNamespaces()).toContain('only_a');
+
+      // Passing an unrelated `workspace` on an existing session must NOT mount it without approval
+      await manager.getOrCreate({ sessionId: 'sess-a', workspace: outside });
+      expect(s1.mounts.findCoveringHostMount(outside)).toBeUndefined();
+
+      // Starting Session B must NOT disconnect Session A's `only_a` or leak it into Session B
+      const sB = await manager.getOrCreate({ sessionId: 'sess-b', workspace: wsB });
+      expect(sB.cell.ptc.listNamespaces()).not.toContain('only_a');
+
+      const pingRes = await s1.execPtc({
+        language: 'ts',
+        code: `import ptc from 'ptc'; return await ptc.only_a.ping({});`,
+      });
+      expect(pingRes.exitCode).toBe(0);
+      expect(JSON.stringify(pingRes.value)).toContain('pong-a');
+    } finally {
+      await manager.disposeAll();
+      await hub.close();
+    }
+
+    // Elicitation handlers: fail closed without capability, honor accept/decline with capability
+    const noCapServer = {
+      getClientCapabilities: () => ({}),
+    } as unknown as Server;
+    const mountNoCap = createMcpMountApprovalPrompt(noCapServer);
+    const netNoCap = createMcpNetworkApprovalPrompt(noCapServer);
+    expect(
+      await mountNoCap({
+        id: '1',
+        sessionId: 's',
+        requestedPath: outside,
+        grantDir: outside,
+        access: 'write',
+        reason: 'test',
+        source: 'tool',
+        createdAt: Date.now(),
+        status: 'pending',
+      })
+    ).toBe('deny');
+    expect(await netNoCap({ sessionId: 's', domains: ['example.com'], reason: 'test' })).toEqual({
+      approved: false,
+      approvedDomains: [],
+    });
+
+    const formCapServer = {
+      getClientCapabilities: () => ({ elicitation: { form: {} } }),
+      elicitInput: async (req: { requestedSchema: { properties: Record<string, unknown> } }) =>
+        'decision' in req.requestedSchema.properties
+          ? { action: 'accept', content: { decision: 'allow-read' } }
+          : { action: 'accept', content: { approve: true } },
+    } as unknown as Server;
+    expect(
+      await createMcpMountApprovalPrompt(formCapServer)({
+        id: '2',
+        sessionId: 's',
+        requestedPath: outside,
+        grantDir: outside,
+        access: 'read',
+        reason: 'test',
+        source: 'tool',
+        createdAt: Date.now(),
+        status: 'pending',
+      })
+    ).toBe('allow-read');
+    expect(
+      await createMcpNetworkApprovalPrompt(formCapServer)({
+        sessionId: 's',
+        domains: ['api.github.com'],
+        reason: 'test',
+      })
+    ).toEqual({ approved: true, approvedDomains: ['api.github.com'] });
   });
 });
