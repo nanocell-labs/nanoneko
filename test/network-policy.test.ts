@@ -133,13 +133,15 @@ describe('SessionNetworkPolicy', () => {
     });
     sessions.push(session);
 
+    // Use an RFC 5737 TEST-NET-1 IPv4 literal so the test requires zero external DNS
+    // (real DNS runners return NXDOMAIN on `.invalid` before defaultDeny fires).
     const res = await session.execPtc({
       language: 'js',
-      code: `await fetch('https://example.invalid/ping');`,
+      code: `await fetch('https://192.0.2.1/ping');`,
     });
     expect(res.exitCode).not.toBe(0);
-    expect(res.blockedDomains).toEqual(['example.invalid']);
-    expect(prompted).toEqual([['example.invalid']]);
+    expect(res.blockedDomains).toEqual(['192.0.2.1']);
+    expect(prompted).toEqual([['192.0.2.1']]);
 
     // Explicitly denied domains must fail cleanly without prompting or throwing
     const deniedApproval = await session.ensureNetworkDomainsApproved(
