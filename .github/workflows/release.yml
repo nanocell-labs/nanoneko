@@ -1,0 +1,280 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build all platform plugin archives and run pnpm publish --dry-run without publishing"
+        required: false
+        type: boolean
+        default: true
+      version:
+        description: "Optional semver override for manual dispatch (e.g. 0.1.0)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Resolve Version & Verify Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Resolve release version
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$EVENT_NAME" == "push" && "$REF_TYPE" == "tag" ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          elif [[ -n "$INPUT_VERSION" ]]; then
+            VER="${INPUT_VERSION#v}"
+          else
+            VER=$(node -p "require('./package.json').version")
+          fi
+          if [[ ! "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid semver release version: $VER" >&2
+            exit 1
+          fi
+          echo "Resolved release version: $VER"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Verify file encoding & bilingual changelog
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          node scripts/check-encoding.mjs
+          node scripts/extract-changelog.mjs --version "$RELEASE_VERSION" --allow-unreleased --verify-only
+
+  package-plugin:
+    name: Package Plugin (${{ matrix.platform }})
+    needs: [prepare]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+          - os: macos-latest
+            platform: darwin-arm64
+          - os: windows-latest
+            platform: win32-x64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Sync release version
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: node scripts/set-version.mjs "$RELEASE_VERSION"
+
+      - name: Typecheck, build self-contained bundle & test
+        shell: bash
+        run: |
+          pnpm typecheck
+          pnpm build
+          pnpm test
+
+      - name: Package self-contained platform plugin ZIP
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          node scripts/package-release.mjs \
+            --version "$RELEASE_VERSION" \
+            --platform "${{ matrix.platform }}" \
+            --out-dir dist/release
+
+      - name: Verify ZIP archive integrity (Unix)
+        if: ${{ runner.os != 'Windows' }}
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: unzip -t "dist/release/nanoneko-${RELEASE_VERSION}-${{ matrix.platform }}.zip"
+
+      - name: Verify ZIP archive integrity (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zipPath = Join-Path (Get-Location) "dist/release/nanoneko-$env:RELEASE_VERSION-${{ matrix.platform }}.zip"
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            if ($zip.Entries.Count -lt 10) {
+              throw "Unexpectedly small ZIP archive ($($zip.Entries.Count) entries)"
+            }
+          } finally {
+            $zip.Dispose()
+          }
+
+      - name: Upload platform plugin ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-${{ matrix.platform }}
+          path: dist/release/nanoneko-${{ needs.prepare.outputs.version }}-${{ matrix.platform }}.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish npm & GitHub Release
+    permissions:
+      contents: write
+      id-token: write
+    needs: [prepare, package-plugin]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Download platform plugin ZIP archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: plugin-*
+          merge-multiple: true
+          path: dist/release-assets
+
+      - name: Compute SHA256SUMS.txt & verify release asset matrix
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          node scripts/package-release.mjs --checksums-dir dist/release-assets
+          node -e '
+            const fs = require("node:fs");
+            const ver = process.env.RELEASE_VERSION;
+            const expected = [
+              "SHA256SUMS.txt",
+              `nanoneko-${ver}-darwin-arm64.zip`,
+              `nanoneko-${ver}-linux-arm64.zip`,
+              `nanoneko-${ver}-linux-x64.zip`,
+              `nanoneko-${ver}-win32-x64.zip`,
+            ].sort();
+            const actual = fs.readdirSync("dist/release-assets").sort();
+            if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+              throw new Error(`Release asset matrix mismatch!\nExpected (${expected.length}): ${expected.join(", ")}\nActual (${actual.length}):   ${actual.join(", ")}`);
+            }
+            console.log(`[release-assets] OK: verified exact ${actual.length}-file GitHub Release matrix.`);
+          '
+          ls -lh dist/release-assets
+          cat dist/release-assets/SHA256SUMS.txt
+
+      - name: Upload consolidated release assets artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ needs.prepare.outputs.version }}
+          path: dist/release-assets/*
+          if-no-files-found: error
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Sync version & build lean npm package
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          node scripts/set-version.mjs "$RELEASE_VERSION"
+          pnpm build:ts
+          pnpm build:plugin:lean
+
+      - name: Extract bilingual release notes from CHANGELOG.md & CHANGELOG.zh-CN.md
+        id: changelog
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          node scripts/extract-changelog.mjs \
+            --version "$RELEASE_VERSION" \
+            --allow-unreleased \
+            --out dist/release-notes.md \
+            --github-output "$GITHUB_OUTPUT"
+          {
+            echo "## Release Notes Preview (v${RELEASE_VERSION})"
+            echo ""
+            cat dist/release-notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish @nanocell/agy-nanoneko to npm (dry-run)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          TAG_FLAG=""
+          if [[ "$RELEASE_VERSION" == *"-"* ]]; then
+            TAG_FLAG="--tag next"
+          fi
+          pnpm publish --access public --no-git-checks --dry-run $TAG_FLAG
+
+      - name: Publish @nanocell/agy-nanoneko to npm
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if [[ -n "$NPM_TOKEN" ]]; then
+            echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" >> ~/.npmrc
+            echo "Authenticating to npm via NPM_TOKEN secret"
+          else
+            echo "Authenticating to npm via GitHub Actions OIDC Trusted Publishing"
+          fi
+          TAG_FLAG=""
+          if [[ "$RELEASE_VERSION" == *"-"* ]]; then
+            TAG_FLAG="--tag next"
+          fi
+          pnpm publish --access public --no-git-checks --provenance $TAG_FLAG
+
+      - name: Create GitHub Release
+        if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          PRERELEASE_FLAG=""
+          if [[ "$RELEASE_VERSION" == *"-"* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            $PRERELEASE_FLAG \
+            --notes-file dist/release-notes.md \
+            --generate-notes \
+            dist/release-assets/*

@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+
+jobs:
+  quality:
+    name: Quality, Encoding & Lean npm Pack
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check manifest version alignment
+        run: pnpm version:check
+
+      - name: Check UTF-8 no-BOM & LF encoding
+        run: pnpm verify:encoding
+
+      - name: Verify bilingual changelog
+        run: pnpm verify:changelog
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Verify lean npm package tarball (no bundled platform binaries)
+        run: |
+          mkdir -p /tmp/nanoneko-pack
+          pnpm pack --pack-destination /tmp/nanoneko-pack
+          TARBALL=$(ls /tmp/nanoneko-pack/*.tgz | head -n 1)
+          tar -tzf "$TARBALL" > /tmp/nanoneko-pack/files.txt
+          grep -q '^package/dist/plugin/plugin\.json$' /tmp/nanoneko-pack/files.txt
+          grep -q '^package/dist/plugin/scripts/mcp-server\.mjs$' /tmp/nanoneko-pack/files.txt
+          grep -q '^package/dist/cli/nanoneko-ctl\.js$' /tmp/nanoneko-pack/files.txt
+          if grep -q '^package/dist/plugin/node_modules/' /tmp/nanoneko-pack/files.txt; then
+            echo "ERROR: lean npm tarball unexpectedly contains dist/plugin/node_modules/" >&2
+            exit 1
+          fi
+          if grep -q '^package/dist/release/' /tmp/nanoneko-pack/files.txt; then
+            echo "ERROR: lean npm tarball unexpectedly contains dist/release/" >&2
+            exit 1
+          fi
+          echo "Verified lean npm tarball: $(wc -l < /tmp/nanoneko-pack/files.txt) files"
+
+  test-and-package:
+    name: Test & Package (${{ matrix.platform }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: "22"
+            platform: linux-x64
+          - os: ubuntu-latest
+            node: "24"
+            platform: linux-x64
+          - os: macos-latest
+            node: "24"
+            platform: darwin-arm64
+          - os: windows-latest
+            node: "24"
+            platform: win32-x64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build self-contained plugin bundle
+        run: pnpm build
+
+      - name: Run test suite
+        run: pnpm test
+
+      - name: Smoke test bundled nanoneko-ctl CLI
+        run: node ./dist/plugin/scripts/nanoneko-ctl.mjs doctor --json
+
+      - name: Package platform plugin archive
+        run: node scripts/package-release.mjs --platform ${{ matrix.platform }}
+
+      - name: Verify ZIP archive integrity (Unix)
+        if: ${{ runner.os != 'Windows' }}
+        run: |
+          ZIP_FILE=$(ls dist/release/nanoneko-*-${{ matrix.platform }}.zip | head -n 1)
+          unzip -t "$ZIP_FILE"
+          unzip -Z1 "$ZIP_FILE" | grep -q '^plugin\.json$'
+          unzip -Z1 "$ZIP_FILE" | grep -q '^scripts/mcp-server\.mjs$'
+          unzip -Z1 "$ZIP_FILE" | grep -q '^node_modules/@nanocell/core/package\.json$'
+
+      - name: Verify ZIP archive integrity (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zipPath = (Get-ChildItem dist/release/nanoneko-*-${{ matrix.platform }}.zip | Select-Object -First 1).FullName
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            $names = $zip.Entries | ForEach-Object { $_.FullName }
+            foreach ($req in @('plugin.json', 'mcp_config.json', 'hooks.json', 'scripts/mcp-server.mjs', 'node_modules/@nanocell/core/package.json')) {
+              if ($names -notcontains $req) {
+                throw "Missing expected ZIP entry: $req"
+              }
+            }
+            Write-Host "Verified Windows ZIP archive ($($names.Count) entries): $zipPath"
+          } finally {
+            $zip.Dispose()
+          }
