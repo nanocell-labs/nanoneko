@@ -1,20 +1,26 @@
 import * as fs from 'node:fs';
 import {
   MontyRuntime,
+  NativeWasmEngine,
+  PtcReply,
   QuickJsRuntime,
+  WasiHost,
   createNanocell,
   detectOsSandboxDriver,
   getSharedNativeEngine,
   isNativeVfsAdapter,
+  loadOsSandboxRuntime,
+  resolveOsSandboxBackend,
   selectShellRuntime,
   type CommitResult,
   type DiffEntry,
   type HostMountMode,
   type Nanocell,
   type NanocellOsConfig,
-  type OsSandboxBackend,
+  type PolicyVfsOptions,
   type RequestedRuntime,
   type SnapshotInfo,
+  type Vfs,
 } from '@nanocell/core';
 import {
   AccessGrantStore,
@@ -55,6 +61,8 @@ export interface SandboxSessionOptions {
   readonly sessionId: string;
   readonly workspacePaths: readonly string[];
   readonly config: NanonekoConfig;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly homeDir?: string;
   readonly onMountApproval?: MountApprovalPrompt;
   readonly onNetworkApproval?: NetworkDomainApprovalPrompt;
 }
@@ -94,6 +102,7 @@ export interface ShellExecParams {
   readonly atomic?: boolean;
   readonly rollbackOnNonZeroExit?: boolean;
   readonly signal?: AbortSignal;
+  readonly requestNetworkDomains?: readonly string[];
 }
 
 export interface ShellExecResult {
@@ -137,36 +146,35 @@ export interface SessionInfoSnapshot {
   readonly warnings: readonly string[];
 }
 
-function buildOsConfig(
-  cfg: NanonekoConfig['os'],
-  backendOverride?: OsSandboxBackendChoice
-): NanocellOsConfig {
-  if (backendOverride === 'off' || (!backendOverride && !cfg.enabled)) {
+function isOsBackendUsable(cfg: NanonekoConfig['os']): boolean {
+  if (!cfg.enabled) return false;
+  if (cfg.backend === 'wasm-os' && !isWasmOsJspiSupported()) {
     return false;
   }
-  const backend: OsSandboxBackend =
-    backendOverride && backendOverride !== 'auto'
-      ? backendOverride
-      : backendOverride === 'auto'
-        ? 'auto'
-        : cfg.backend;
+  if (cfg.backend === 'auto' && detectOsSandboxDriver('auto') === null && !isWasmOsJspiSupported()) {
+    return false;
+  }
+  return resolveOsSandboxBackend(cfg.backend) !== null;
+}
 
-  // On Node builds without WebAssembly JSPI, avoid letting `'auto'` claim `'wasm-os'` is bootable.
-  if (backend === 'auto' && detectOsSandboxDriver('auto') === null && !isWasmOsJspiSupported()) {
-    return false;
-  }
-  if (backend === 'wasm-os' && !isWasmOsJspiSupported()) {
-    return false;
-  }
-
-  return {
-    enabled: true,
-    backend,
-    ...(cfg.distro ? { distro: cfg.distro } : {}),
-    ...(cfg.network !== undefined ? { network: cfg.network } : {}),
-    ...(cfg.persist !== undefined ? { persist: cfg.persist } : {}),
-    ...(cfg.memoryMiB !== undefined ? { memoryMiB: cfg.memoryMiB } : {}),
-  };
+function createLivePolicyVfsProxy(getCurrentVfs: () => Vfs): Vfs {
+  const placeholder = {} as Vfs;
+  return new Proxy(placeholder, {
+    get(_target, prop) {
+      const current = getCurrentVfs();
+      const value = Reflect.get(current, prop, current);
+      return typeof value === 'function' ? value.bind(current) : value;
+    },
+    has(_target, prop) {
+      return prop in getCurrentVfs();
+    },
+    ownKeys() {
+      return Reflect.ownKeys(getCurrentVfs());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      return Reflect.getOwnPropertyDescriptor(getCurrentVfs(), prop);
+    },
+  });
 }
 
 function truncateUtf8(text: string, maxBytes: number): { text: string; truncated: boolean } {
@@ -203,6 +211,11 @@ export class SandboxSession {
 
   private workspaceSync: WorkspaceSyncMode;
   private osBackendChoice: OsSandboxBackendChoice;
+  private readonly nativeEngine: NativeWasmEngine;
+  private livePolicy: PolicyVfsOptions = { rules: [], defaultAccess: 'ro' };
+  private livePolicyVfs!: Vfs;
+  private osHost: WasiHost | null = null;
+  private osBootedWithNetwork: boolean | null = null;
   private readonly onMountApproval?: MountApprovalPrompt;
   private readonly onNetworkApproval?: NetworkDomainApprovalPrompt;
   private disposed = false;
@@ -222,33 +235,65 @@ export class SandboxSession {
 
     const hardDenyPaths = Array.from(
       new Set([
-        ...getDefaultHardDenyHostPaths(),
+        ...getDefaultHardDenyHostPaths(opts.env, opts.homeDir),
         ...opts.config.extraHardDenyHostPaths,
       ])
     );
 
+    // Use a dedicated NativeWasmEngine when optional WASI toolboxes are enabled so
+    // `cell.loadToolbox` and `execShell` execute against the exact same engine instance.
+    const hasEnabledToolboxes = Object.values(opts.config.toolboxes).some((tb) => tb.enabled);
+    this.nativeEngine = hasEnabledToolboxes
+      ? new NativeWasmEngine({ defaultMemoryLimitBytes: opts.config.limits.perToolMemoryBytes })
+      : getSharedNativeEngine();
+
+    const osConfig: NanocellOsConfig = isOsBackendUsable(opts.config.os)
+      ? {
+          enabled: true,
+          backend: opts.config.os.backend,
+          ...(opts.config.os.distro ? { distro: opts.config.os.distro } : {}),
+          ...(opts.config.os.persist !== undefined ? { persist: opts.config.os.persist } : {}),
+          ...(opts.config.os.memoryMiB !== undefined
+            ? { memoryMiB: opts.config.os.memoryMiB }
+            : {}),
+          factory: async (_host, runtimeOpts) => {
+            this.syncLivePolicy();
+            const osProxyVfs = createLivePolicyVfsProxy(() => this.livePolicyVfs);
+            const osHost = new WasiHost({
+              vfs: this.cell.vfs,
+              policyVfs: osProxyVfs,
+              policy: this.livePolicy,
+              commandBus: this.cell.commandBus,
+              ptcBus: this.cell.ptcBus,
+              devices: this.cell.devices,
+              onAudit: (ev) => this.cell.audit.sink(ev),
+              maxOutputBytes: this.config.limits.maxOutputBytes,
+            });
+            this.osHost = osHost;
+            const effectiveNetwork =
+              this.network.isGuestNetworkEnabled() && (this.config.os.network ?? true);
+            this.osBootedWithNetwork = effectiveNetwork;
+            return loadOsSandboxRuntime(osHost, {
+              ...runtimeOpts,
+              network: effectiveNetwork,
+            });
+          },
+        }
+      : false;
+
     this.cell = createNanocell({
       workDir: DEFAULT_WORKSPACE_MOUNT,
       homeDir: DEFAULT_AGENT_HOME,
-      os: buildOsConfig(opts.config.os),
+      os: osConfig,
+      nativeEngine: this.nativeEngine,
       maxOutputBytes: opts.config.limits.maxOutputBytes,
-      registerMountCommand: true,
-      registerMountPtc: true,
-      onMountRequest: async (req) => {
-        const outcome = await this.requestHostMount({
-          hostDir: req.hostDir,
-          mode: req.mode,
-          reason: req.reason ?? `Sandbox requested ${req.mode} mount of ${req.hostDir}`,
-        });
-        if (!outcome.granted) {
-          return { decision: 'deny', reason: outcome.reason ?? 'Denied by user or policy' };
-        }
-        return {
-          decision: outcome.mode === 'cow' ? 'cow' : 'ro',
-          guestPath: outcome.guestPath,
-        };
-      },
+      // Disable Nanocell's built-in mount helpers so all mount requests route strictly
+      // through SingleOverlayMountManager without double-mounting via executeMountRequest.
+      registerMountCommand: false,
+      registerMountPtc: false,
     });
+
+    this.registerSingleOverlayMountBridges();
 
     this.layout = new MountLayout(this.cell, {
       agentHome: DEFAULT_AGENT_HOME,
@@ -314,6 +359,7 @@ export class SandboxSession {
     }
 
     this.paths = new PathMapper(this.layout, DEFAULT_WORKSPACE_MOUNT);
+    this.syncLivePolicy();
 
     this.grants = new AccessGrantStore({
       hardDenyPaths,
@@ -335,10 +381,6 @@ export class SandboxSession {
   setWorkspaceSyncMode(mode: WorkspaceSyncMode): void {
     this.assertActive();
     this.workspaceSync = mode;
-  }
-
-  getOsBackendChoice(): OsSandboxBackendChoice {
-    return this.osBackendChoice;
   }
 
   /**
@@ -384,9 +426,10 @@ export class SandboxSession {
       };
     }
 
-    const existing = this.layout.findByHostDir(canonicalTarget);
-    if (existing && (existing.mountMode === 'cow' || params.mode === 'ro')) {
+    const covering = this.mounts.findCoveringHostMount(canonicalTarget);
+    if (covering && (covering.effectiveAccess === 'rw' || params.mode === 'ro')) {
       const reused = this.mounts.mountHostDirectory(canonicalTarget, params.mode);
+      this.syncLivePolicy();
       return {
         granted: true,
         mode: reused.mode,
@@ -423,6 +466,7 @@ export class SandboxSession {
       decision.grantDir,
       grantedMode
     );
+    this.syncLivePolicy();
 
     return {
       granted: true,
@@ -437,9 +481,11 @@ export class SandboxSession {
 
   unmountHostDir(hostDirOrGuestPath: string): boolean {
     this.assertActive();
+    const targetHostDir = this.mounts.resolveTargetHostDir(hostDirOrGuestPath);
     const removed = this.mounts.unmountHostDirectory(hostDirOrGuestPath);
     if (removed) {
-      this.grants.revoke(this.sessionId, hostDirOrGuestPath);
+      this.grants.revoke(this.sessionId, targetHostDir ?? hostDirOrGuestPath);
+      this.syncLivePolicy();
     }
     return removed;
   }
@@ -457,9 +503,13 @@ export class SandboxSession {
       return { approved: true, approvedDomains: domains };
     }
 
-    const missing = domains.filter((d) => !this.network.isDomainAllowedInAskMode(d));
+    const grantable = domains.filter((d) => !this.network.isExplicitlyDenied(d));
+    if (grantable.length === 0) {
+      return { approved: false, approvedDomains: [] };
+    }
+    const missing = grantable.filter((d) => !this.network.isDomainAllowedInAskMode(d));
     if (missing.length === 0) {
-      return { approved: true, approvedDomains: domains };
+      return { approved: true, approvedDomains: grantable };
     }
     if (!this.onNetworkApproval) {
       return { approved: false, approvedDomains: [] };
@@ -469,10 +519,11 @@ export class SandboxSession {
       domains: missing,
       reason,
     });
-    if (res.approved && res.approvedDomains.length > 0) {
-      this.network.grantDomains(res.approvedDomains);
+    const safeApproved = res.approvedDomains.filter((d) => !this.network.isExplicitlyDenied(d));
+    if (res.approved && safeApproved.length > 0) {
+      this.network.grantDomains(safeApproved);
     }
-    return res;
+    return { approved: res.approved && safeApproved.length > 0, approvedDomains: safeApproved };
   }
 
   /**
@@ -492,8 +543,8 @@ export class SandboxSession {
       );
     }
 
-    const policy = this.mounts.buildPolicy();
-    const scopedView = this.cell.withPolicy(policy);
+    this.syncLivePolicy();
+    const scopedView = this.cell.withPolicy(this.livePolicy);
     const nativeVfs = isNativeVfsAdapter(scopedView.vfs) ? scopedView.vfs : undefined;
     const netPolicy = this.network.toNanocellPolicy();
 
@@ -586,7 +637,27 @@ export class SandboxSession {
     const requested: RequestedRuntime = params.runtime ?? 'auto';
     const timeoutMs = this.clampTimeout(params.timeoutMs);
     const cwd = params.cwd ? this.paths.toGuestPath(params.cwd) : DEFAULT_WORKSPACE_MOUNT;
-    const osAllowed = this.osBackendChoice !== 'off' && this.cell.osAvailable;
+
+    if (params.requestNetworkDomains && params.requestNetworkDomains.length > 0) {
+      await this.ensureNetworkDomainsApproved(
+        params.requestNetworkDomains,
+        `Shell script requested outbound network access to: ${params.requestNetworkDomains.join(', ')}`
+      );
+    }
+
+    const osNetworkConflict =
+      !this.network.isGuestNetworkEnabled() &&
+      this.cell.osBooted &&
+      this.osBootedWithNetwork === true;
+    if (requested === 'os' && osNetworkConflict) {
+      throw new Error(
+        `OS Sandbox is already booted with networking enabled while Network Policy Mode is 'deny'. ` +
+          `Call session(action: "reset") to restart the OS Sandbox offline.`
+      );
+    }
+
+    const osAllowed =
+      this.osBackendChoice !== 'off' && this.cell.osAvailable && !osNetworkConflict;
 
     const env: Record<string, string> = {
       HOME: DEFAULT_AGENT_HOME,
@@ -598,6 +669,8 @@ export class SandboxSession {
     const selected = selectShellRuntime(params.script, requested, {
       osAvailable: osAllowed,
     });
+
+    this.syncLivePolicy();
 
     if (selected === 'os') {
       const osRes = await this.cell.execLinux(params.script, {
@@ -625,24 +698,15 @@ export class SandboxSession {
       };
     }
 
-    const policy = this.mounts.buildPolicy();
-    const scopedView = this.cell.withPolicy(policy);
-    const netPolicy = this.network.toNanocellPolicy();
+    const scopedView = this.cell.withPolicy(this.livePolicy);
+    let netPolicy = this.network.toNanocellPolicy();
 
     const preSnap =
       requested === 'auto' && osAllowed ? this.cell.snapshot('__nanoneko_auto_os') : null;
 
-    try {
-      let exitCode: number;
-      let stdout: string;
-      let stderr: string;
-      let stdoutTruncated = false;
-      let stderrTruncated = false;
-      let durationMs = 0;
-      let escalationHint: string | undefined;
-
+    const runBashOnce = async () => {
       if (isNativeVfsAdapter(scopedView.vfs)) {
-        const res = await getSharedNativeEngine().execBash(scopedView.vfs, params.script, {
+        const res = await this.nativeEngine.execBash(scopedView.vfs, params.script, {
           cwd,
           env,
           stdin: params.stdin,
@@ -658,46 +722,54 @@ export class SandboxSession {
           ptcBus: this.cell.ptcBus,
           ptcToolsDisplayDir: this.cell.ptcToolsDir,
         });
-        exitCode = res.exitCode;
-        stdout = res.stdout;
-        stderr = res.stderr;
-        stdoutTruncated = res.stdoutTruncated;
-        stderrTruncated = res.stderrTruncated;
-        durationMs = res.stats.durationMs;
-        escalationHint = res.escalationHint;
-      } else {
-        const res = await scopedView.exec(params.script, {
-          cwd,
-          env,
-          stdin: params.stdin,
-          timeoutMs,
-          signal: params.signal,
-          maxOutputBytes: this.config.limits.maxOutputBytes,
-          atomic: params.atomic,
-          rollbackOnNonZeroExit: params.rollbackOnNonZeroExit,
-          allowNetwork: netPolicy.allowNetwork,
-        });
-        exitCode = res.exitCode;
-        stdout = res.stdout;
-        stderr = res.stderr;
-        stdoutTruncated = Boolean(res.stdoutTruncated);
-        stderrTruncated = Boolean(res.stderrTruncated);
-        durationMs = res.durationMs;
-        escalationHint = res.escalationHint;
+        return {
+          exitCode: res.exitCode,
+          stdout: res.stdout,
+          stderr: res.stderr,
+          stdoutTruncated: res.stdoutTruncated,
+          stderrTruncated: res.stderrTruncated,
+          durationMs: res.stats.durationMs,
+          escalationHint: res.escalationHint,
+        };
       }
+      const res = await scopedView.exec(params.script, {
+        cwd,
+        env,
+        stdin: params.stdin,
+        timeoutMs,
+        signal: params.signal,
+        maxOutputBytes: this.config.limits.maxOutputBytes,
+        atomic: params.atomic,
+        rollbackOnNonZeroExit: params.rollbackOnNonZeroExit,
+        allowNetwork: netPolicy.allowNetwork,
+      });
+      return {
+        exitCode: res.exitCode,
+        stdout: res.stdout,
+        stderr: res.stderr,
+        stdoutTruncated: Boolean(res.stdoutTruncated),
+        stderrTruncated: Boolean(res.stderrTruncated),
+        durationMs: res.durationMs,
+        escalationHint: res.escalationHint,
+      };
+    };
+
+    try {
+      let bashRes = await runBashOnce();
 
       const shouldEscalate =
         requested === 'auto' &&
         osAllowed &&
-        (escalationHint === 'command-not-found' ||
-          escalationHint === 'interpreter-unsupported' ||
-          escalationHint === 'tool-unsupported' ||
-          (exitCode === 127 && /command not found/i.test(stderr)));
+        (bashRes.escalationHint === 'command-not-found' ||
+          bashRes.escalationHint === 'interpreter-unsupported' ||
+          bashRes.escalationHint === 'tool-unsupported' ||
+          (bashRes.exitCode === 127 && /command not found/i.test(bashRes.stderr)));
 
       if (shouldEscalate) {
         if (preSnap) {
           this.cell.rollback(preSnap.id);
         }
+        this.syncLivePolicy();
         const osRes = await this.cell.execLinux(params.script, {
           cwd,
           env,
@@ -724,19 +796,36 @@ export class SandboxSession {
         };
       }
 
-      const syncCommit = exitCode === 0 ? this.syncWritableMountsIfAuto() : undefined;
-      const blockedDomains = extractBlockedDomains(stderr);
-      const outTrunc = truncateUtf8(stdout, this.config.limits.maxOutputBytes);
-      const errTrunc = truncateUtf8(stderr, this.config.limits.maxOutputBytes);
+      let blockedDomains = extractBlockedDomains(bashRes.stderr);
+      if (
+        bashRes.exitCode !== 0 &&
+        this.network.getMode() === 'ask' &&
+        blockedDomains.length > 0 &&
+        this.onNetworkApproval
+      ) {
+        const approval = await this.ensureNetworkDomainsApproved(
+          blockedDomains,
+          `Shell script attempted outbound access to blocked domain(s): ${blockedDomains.join(', ')}`
+        );
+        if (approval.approved && approval.approvedDomains.length > 0) {
+          netPolicy = this.network.toNanocellPolicy();
+          bashRes = await runBashOnce();
+          blockedDomains = extractBlockedDomains(bashRes.stderr);
+        }
+      }
+
+      const syncCommit = bashRes.exitCode === 0 ? this.syncWritableMountsIfAuto() : undefined;
+      const outTrunc = truncateUtf8(bashRes.stdout, this.config.limits.maxOutputBytes);
+      const errTrunc = truncateUtf8(bashRes.stderr, this.config.limits.maxOutputBytes);
 
       return {
         runtime: 'bash',
-        exitCode,
+        exitCode: bashRes.exitCode,
         stdout: outTrunc.text,
         stderr: errTrunc.text,
-        stdoutTruncated: stdoutTruncated || outTrunc.truncated,
-        stderrTruncated: stderrTruncated || errTrunc.truncated,
-        durationMs,
+        stdoutTruncated: bashRes.stdoutTruncated || outTrunc.truncated,
+        stderrTruncated: bashRes.stderrTruncated || errTrunc.truncated,
+        durationMs: bashRes.durationMs,
         ...(syncCommit ? { syncCommit } : {}),
         ...(blockedDomains.length > 0 ? { blockedDomains } : {}),
       };
@@ -864,6 +953,99 @@ export class SandboxSession {
     this.mounts.disposeAll();
     this.layout.disposeAll();
     await this.cell.close();
+  }
+
+  private syncLivePolicy(): void {
+    this.livePolicy = this.mounts.buildPolicy();
+    this.livePolicyVfs = this.cell.withPolicy(this.livePolicy).vfs;
+    const cellHost = this.cell.host as { policyOptions?: PolicyVfsOptions; vfs: Vfs };
+    cellHost.policyOptions = this.livePolicy;
+    cellHost.vfs = this.livePolicyVfs;
+    if (this.osHost) {
+      (this.osHost as { policyOptions?: PolicyVfsOptions }).policyOptions = this.livePolicy;
+    }
+  }
+
+  private registerSingleOverlayMountBridges(): void {
+    this.cell.ptc.registerPreset({
+      name: 'requestMount',
+      description:
+        'Request session-scoped host approval to mount a host directory while enforcing the Single-Overlay Invariant.',
+      parameters: {
+        type: 'object',
+        properties: {
+          hostDir: { type: 'string', description: 'Absolute host directory path to mount' },
+          mode: { type: 'string', enum: ['ro', 'cow'], description: 'Mount mode (ro or cow)' },
+          ro: { type: 'boolean', description: 'Shorthand for read-only mode' },
+          reason: { type: 'string', description: 'Human-readable justification for approval' },
+        },
+        required: ['hostDir'],
+      },
+      execute: async (rawArgs) => {
+        const args = (rawArgs ?? {}) as Record<string, unknown>;
+        const hostDir = typeof args.hostDir === 'string' ? args.hostDir.trim() : '';
+        if (!hostDir) {
+          return PtcReply.error('Missing required field "hostDir"');
+        }
+        const mode: HostMountMode =
+          args.ro === true ? 'ro' : args.mode === 'cow' ? 'cow' : 'ro';
+        const outcome = await this.requestHostMount({
+          hostDir,
+          mode,
+          reason: typeof args.reason === 'string' ? args.reason : undefined,
+        });
+        return PtcReply.json(outcome);
+      },
+    });
+
+    this.cell.registerTool('nanocell-mount', async (req) => {
+      const args = req.args;
+      if (args.length === 0) {
+        return {
+          exitCode: 2,
+          stderr: 'usage: nanocell-mount list | nanocell-mount <hostDir> [--ro|--cow] [--reason <text>]\n',
+        };
+      }
+      if (args[0] === 'list' || args[0] === '--list') {
+        const mounts = this.info().mounts;
+        if (args.includes('--json')) {
+          return { exitCode: 0, stdout: `${JSON.stringify(mounts)}\n` };
+        }
+        const lines = mounts.map((m) => `${m.guestPath}\t${m.mode}\t${m.hostDir ?? ''}`);
+        return { exitCode: 0, stdout: lines.length > 0 ? `${lines.join('\n')}\n` : '' };
+      }
+
+      let mode: HostMountMode = 'ro';
+      let reason: string | undefined;
+      let json = false;
+      let hostDir = '';
+      for (let i = 0; i < args.length; i++) {
+        const a = args[i]!;
+        if (a === '--cow') mode = 'cow';
+        else if (a === '--ro') mode = 'ro';
+        else if (a === '--json') json = true;
+        else if (a === '--reason' && i + 1 < args.length) reason = args[++i];
+        else if (!hostDir && !a.startsWith('-')) hostDir = a;
+      }
+      if (!hostDir) {
+        return { exitCode: 2, stderr: 'missing <hostDir> argument\n' };
+      }
+      const outcome = await this.requestHostMount({ hostDir, mode, reason });
+      if (json) {
+        return {
+          exitCode: outcome.granted ? 0 : 1,
+          stdout: `${JSON.stringify(outcome)}\n`,
+          stderr: outcome.granted ? '' : `mount denied: ${outcome.reason ?? 'denied'}\n`,
+        };
+      }
+      if (!outcome.granted) {
+        return { exitCode: 1, stderr: `mount denied: ${outcome.reason ?? 'denied'}\n` };
+      }
+      return {
+        exitCode: 0,
+        stdout: `mounted ${outcome.hostDir} at ${outcome.guestPath} (${outcome.mode})\n`,
+      };
+    });
   }
 
   private clampTimeout(requested?: number): number {

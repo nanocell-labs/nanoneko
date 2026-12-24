@@ -1,9 +1,26 @@
-import { describe, expect, it } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createDefaultConfig } from '../src/config/loader.js';
 import {
   SessionNetworkPolicy,
   extractBlockedDomains,
   normalizeDomainRule,
 } from '../src/session/network-policy.js';
+import { SandboxSession } from '../src/session/sandbox-session.js';
+
+const tmpDirs: string[] = [];
+const sessions: SandboxSession[] = [];
+
+afterEach(async () => {
+  while (sessions.length > 0) {
+    await sessions.pop()!.dispose();
+  }
+  while (tmpDirs.length > 0) {
+    fs.rmSync(tmpDirs.pop()!, { recursive: true, force: true });
+  }
+});
 
 describe('SessionNetworkPolicy', () => {
   it('defaults to allow mode with SSRF private-network blocking enabled', () => {
@@ -78,11 +95,58 @@ describe('SessionNetworkPolicy', () => {
     });
   });
 
-  it('normalizes domain strings and extracts blocked domains from Nanocell diagnostics', () => {
+  it('normalizes domain strings and extracts blocked domains from real and legacy Nanocell diagnostics', () => {
     expect(normalizeDomainRule('HTTPS://API.Example.COM./v1')).toBe('api.example.com');
+    const realDiag = extractBlockedDomains(
+      `TypeError: Network request to 'https://api.github.com/repos' blocked by network policy`
+    );
+    expect(realDiag).toEqual(['api.github.com']);
+
     const extracted = extractBlockedDomains(
       `Error: domain 'registry.npmjs.org' is not allowlisted; host "api.github.com" is denied by network policy`
     );
     expect(extracted).toEqual(['registry.npmjs.org', 'api.github.com']);
+  });
+
+  it('triggers ask-mode onNetworkApproval on real QuickJS blocked errors and refuses to prompt for explicitly denied domains', async () => {
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'nanoneko-net-ask-'));
+    tmpDirs.push(ws);
+
+    const prompted: string[][] = [];
+    const baseCfg = createDefaultConfig();
+    const session = new SandboxSession({
+      sessionId: 'test-ask-live',
+      workspacePaths: [ws],
+      config: {
+        ...baseCfg,
+        network: {
+          ...baseCfg.network,
+          mode: 'ask',
+          denyDomains: ['*.blocked.test'],
+        },
+      },
+      onNetworkApproval: async ({ domains }) => {
+        prompted.push([...domains]);
+        // Decline so the test never performs real external network I/O
+        return { approved: false, approvedDomains: [] };
+      },
+    });
+    sessions.push(session);
+
+    const res = await session.execPtc({
+      language: 'js',
+      code: `await fetch('https://example.invalid/ping');`,
+    });
+    expect(res.exitCode).not.toBe(0);
+    expect(res.blockedDomains).toEqual(['example.invalid']);
+    expect(prompted).toEqual([['example.invalid']]);
+
+    // Explicitly denied domains must fail cleanly without prompting or throwing
+    const deniedApproval = await session.ensureNetworkDomainsApproved(
+      ['api.blocked.test'],
+      'should stay denied'
+    );
+    expect(deniedApproval.approved).toBe(false);
+    expect(prompted).toHaveLength(1);
   });
 });

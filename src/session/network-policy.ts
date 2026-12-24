@@ -13,6 +13,7 @@ export interface NanocellNetworkPolicyPayload {
 }
 
 const BLOCKED_DOMAIN_PATTERNS: readonly RegExp[] = [
+  /network request to ['"]([^'"]+)['"] blocked by network policy/gi,
   /domain ['"]([^'"]+)['"] is (?:denied|not allowlisted|blocked)/gi,
   /host ['"]([^'"]+)['"] is (?:denied|not allowlisted|blocked)/gi,
   /blocked by network policy[:\s]+(?:https?:\/\/)?([a-z0-9.-]+)/gi,

@@ -119,6 +119,12 @@ export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
           type: 'boolean',
           description: 'When atomic is true, also roll back VFS if exitCode is non-zero.',
         },
+        requestNetworkDomains: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Optional outbound domains to pre-authorize via MCP Elicitation when Network Policy Mode is "ask".',
+        },
         ...SESSION_TARGET_PROPS,
       },
       required: ['script'],
@@ -351,6 +357,478 @@ function formatExecText(params: {
   return lines.join('\n');
 }
 
+interface ToolHandlerInput {
+  readonly ctx: ToolDispatchContext;
+  readonly args: Record<string, unknown>;
+  readonly sessionReq: { readonly sessionId?: string; readonly workspace?: string };
+  readonly signal?: AbortSignal;
+}
+
+type ToolHandler = (input: ToolHandlerInput) => Promise<ToolCallOutput>;
+
+async function handlePtcTool({
+  ctx,
+  args,
+  sessionReq,
+  signal,
+}: ToolHandlerInput): Promise<ToolCallOutput> {
+  const code = typeof args.code === 'string' ? args.code : '';
+  if (!code.trim()) {
+    return errResult('Missing required non-empty parameter "code".');
+  }
+  const languageRaw = optString(args.language) ?? 'ts';
+  if (languageRaw !== 'ts' && languageRaw !== 'js' && languageRaw !== 'py') {
+    return errResult(`Invalid language '${languageRaw}' (expected 'ts' | 'js' | 'py').`);
+  }
+
+  const session = await ctx.sessions.getOrCreate(sessionReq);
+  const result = await session.execPtc({
+    code,
+    language: languageRaw,
+    cwd: optString(args.cwd),
+    env: optStringMap(args.env),
+    timeoutMs: optNumber(args.timeoutMs),
+    atomic: optBool(args.atomic),
+    requestNetworkDomains: optStringArray(args.requestNetworkDomains),
+    signal,
+  });
+
+  const text = formatExecText(result);
+  const structured: Record<string, unknown> = {
+    sessionId: session.sessionId,
+    ...result,
+  };
+  return result.exitCode === 0 ? okResult(text, structured) : errResult(text, structured);
+}
+
+async function handleExecTool({
+  ctx,
+  args,
+  sessionReq,
+  signal,
+}: ToolHandlerInput): Promise<ToolCallOutput> {
+  const script = typeof args.script === 'string' ? args.script : '';
+  if (!script.trim()) {
+    return errResult('Missing required non-empty parameter "script".');
+  }
+  const runtimeRaw = optString(args.runtime) ?? 'auto';
+  if (runtimeRaw !== 'auto' && runtimeRaw !== 'bash' && runtimeRaw !== 'os') {
+    return errResult(`Invalid runtime '${runtimeRaw}' (expected 'auto' | 'bash' | 'os').`);
+  }
+
+  const session = await ctx.sessions.getOrCreate(sessionReq);
+  const result = await session.execShell({
+    script,
+    runtime: runtimeRaw,
+    cwd: optString(args.cwd),
+    stdin: typeof args.stdin === 'string' ? args.stdin : undefined,
+    env: optStringMap(args.env),
+    timeoutMs: optNumber(args.timeoutMs),
+    atomic: optBool(args.atomic),
+    rollbackOnNonZeroExit: optBool(args.rollbackOnNonZeroExit),
+    requestNetworkDomains: optStringArray(args.requestNetworkDomains),
+    signal,
+  });
+
+  const text = formatExecText(result);
+  const structured: Record<string, unknown> = {
+    sessionId: session.sessionId,
+    ...result,
+  };
+  return result.exitCode === 0 ? okResult(text, structured) : errResult(text, structured);
+}
+
+async function handlePtcDiscoverTool({
+  ctx,
+  args,
+  sessionReq,
+}: ToolHandlerInput): Promise<ToolCallOutput> {
+  const action = optString(args.action);
+  const language = (optString(args.language) === 'py' ? 'py' : 'ts') as 'ts' | 'py';
+  const session = await ctx.sessions.getOrCreate(sessionReq);
+
+  if (action === 'all') {
+    const full = optBool(args.full) === true;
+    const rendered = session.cell.ptc.all({ language, full });
+    return okResult(rendered, {
+      sessionId: session.sessionId,
+      action,
+      language,
+      namespaces: session.cell.ptc.listNamespaces(),
+      catalog: rendered,
+    });
+  }
+  if (action === 'list') {
+    const ns = optString(args.namespace);
+    if (!ns) return errResult('Action "list" requires "namespace".');
+    const rendered = session.cell.ptc.listNamespace(ns, language);
+    return okResult(rendered, {
+      sessionId: session.sessionId,
+      action,
+      namespace: ns,
+      language,
+      declarations: rendered,
+    });
+  }
+  if (action === 'search') {
+    const query = optString(args.query);
+    if (!query) return errResult('Action "search" requires "query".');
+    const limit = Math.min(Math.max(1, Math.floor(optNumber(args.limit) ?? 8)), 8);
+    const ns = optString(args.namespace);
+
+    const specs = session.cell.ptc.listSpecs(ns);
+    const tokens = query
+      .toLowerCase()
+      .split(/[^a-z0-9_]+/)
+      .filter((t) => t.length > 0);
+
+    const scored = specs
+      .map((spec) => {
+        const effNs = spec.namespace ?? (spec.preset ? 'preset' : 'default');
+        const haystack = `${effNs} ${spec.name} ${spec.description ?? ''} ${JSON.stringify(
+          spec.parameters ?? {}
+        )}`.toLowerCase();
+        let score = 0;
+        for (const tok of tokens) {
+          if (spec.name.toLowerCase().includes(tok)) score += 3;
+          if (effNs.toLowerCase().includes(tok)) score += 2;
+          if (haystack.includes(tok)) score += 1;
+        }
+        return { spec, namespace: effNs, score };
+      })
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score || a.spec.name.localeCompare(b.spec.name))
+      .slice(0, limit);
+
+    const rendered =
+      scored.length === 0
+        ? `No PTC tools matched query "${query}".`
+        : scored
+            .map(
+              (m) =>
+                `- ptc.${m.namespace}.${m.spec.name}: ${m.spec.description || '(no description)'}`
+            )
+            .join('\n');
+
+    return okResult(rendered, {
+      sessionId: session.sessionId,
+      action,
+      query,
+      matches: scored.map((m) => ({
+        namespace: m.namespace,
+        name: m.spec.name,
+        description: m.spec.description ?? '',
+        score: m.score,
+      })),
+    });
+  }
+  if (action === 'stubs') {
+    const ns = optString(args.namespace);
+    const stubs = ns
+      ? session.cell.ptc.listNamespace(ns, language)
+      : session.cell.ptc.generateStubs(language);
+    return okResult(stubs, {
+      sessionId: session.sessionId,
+      action,
+      language,
+      ...(ns ? { namespace: ns } : {}),
+      stubs,
+    });
+  }
+  return errResult(
+    `Invalid ptc_discover action '${String(action)}' (expected 'all' | 'list' | 'search' | 'stubs').`
+  );
+}
+
+async function handleSnapshotTool({
+  ctx,
+  args,
+  sessionReq,
+}: ToolHandlerInput): Promise<ToolCallOutput> {
+  const action = optString(args.action);
+  const session = await ctx.sessions.getOrCreate(sessionReq);
+
+  if (action === 'create') {
+    const snap = session.createSnapshot(optString(args.label));
+    return okResult(`Created snapshot ${snap.id}${snap.name ? ` (${snap.name})` : ''}.`, {
+      sessionId: session.sessionId,
+      snapshot: snap,
+    });
+  }
+  if (action === 'list') {
+    const snapshots = session.listSnapshots();
+    const summary =
+      snapshots.length === 0
+        ? 'No active snapshots.'
+        : snapshots
+            .map(
+              (s) =>
+                `- ${s.id}${s.name ? ` (${s.name})` : ''} @ ${new Date(s.createdAt).toISOString()}`
+            )
+            .join('\n');
+    return okResult(summary, { sessionId: session.sessionId, snapshots });
+  }
+  if (action === 'diff') {
+    const groups = session.diffOverlay(optString(args.guestPath));
+    const totalChanges = groups.reduce((acc, g) => acc + g.diffs.length, 0);
+    const lines =
+      totalChanges === 0
+        ? ['No staged Copy-on-Write changes.']
+        : groups.flatMap((g) =>
+            g.diffs.map((d) => `[${g.guestPath}] ${d.kind.toUpperCase()} ${d.path}`)
+          );
+    return okResult(lines.join('\n'), {
+      sessionId: session.sessionId,
+      totalChanges,
+      groups,
+    });
+  }
+  if (action === 'rollback') {
+    const snapshotId = optString(args.snapshotId);
+    if (!snapshotId) return errResult('Action "rollback" requires "snapshotId".');
+    session.rollbackSnapshot(snapshotId);
+    return okResult(`Rolled back session '${session.sessionId}' to snapshot ${snapshotId}.`, {
+      sessionId: session.sessionId,
+      rolledBackTo: snapshotId,
+    });
+  }
+  if (action === 'commit') {
+    const res = session.commitOverlay(optString(args.guestPath));
+    return okResult(
+      `Committed overlay changes to host: +${res.added} added, ~${res.modified} modified, -${res.deleted} deleted.`,
+      { sessionId: session.sessionId, commit: res }
+    );
+  }
+  if (action === 'discard') {
+    session.discardOverlay(optString(args.guestPath));
+    return okResult('Discarded staged overlay changes.', {
+      sessionId: session.sessionId,
+      discarded: true,
+    });
+  }
+  return errResult(
+    `Invalid snapshot action '${String(action)}' (expected 'create' | 'list' | 'diff' | 'rollback' | 'commit' | 'discard').`
+  );
+}
+
+async function handleMountTool({
+  ctx,
+  args,
+  sessionReq,
+  signal,
+}: ToolHandlerInput): Promise<ToolCallOutput> {
+  const action = optString(args.action);
+  const session = await ctx.sessions.getOrCreate(sessionReq);
+
+  if (action === 'list') {
+    const info = session.info();
+    const lines = info.mounts.map(
+      (m) => `- ${m.guestPath} [${m.kind}, ${m.mode}]${m.hostDir ? ` <- ${m.hostDir}` : ''}`
+    );
+    if (info.shadowAliases.length > 0) {
+      lines.push('Shadow Alias Mounts (Single-Overlay):');
+      for (const s of info.shadowAliases) {
+        lines.push(`  - ${s.aliasGuestPath} -> ${s.targetGuestPath}`);
+      }
+    }
+    return okResult(lines.join('\n'), {
+      sessionId: session.sessionId,
+      mounts: info.mounts,
+      shadowAliases: info.shadowAliases,
+    });
+  }
+
+  if (action === 'request') {
+    const hostDir = optString(args.hostDir);
+    if (!hostDir) return errResult('Action "request" requires "hostDir".');
+    const modeRaw = optString(args.mode) ?? 'ro';
+    if (modeRaw !== 'ro' && modeRaw !== 'cow') {
+      return errResult(`Invalid mount mode '${modeRaw}' (expected 'ro' or 'cow').`);
+    }
+    const outcome = await session.requestHostMount({
+      hostDir,
+      mode: modeRaw as HostMountMode,
+      reason: optString(args.reason),
+      signal,
+    });
+    if (!outcome.granted) {
+      return errResult(
+        `Mount request denied for '${outcome.hostDir}': ${outcome.reason ?? 'denied'}`,
+        { sessionId: session.sessionId, ...outcome }
+      );
+    }
+    return okResult(
+      `Mounted '${outcome.hostDir}' at '${outcome.guestPath}' (${outcome.mode}${
+        outcome.reused ? ', reused' : ''
+      }${outcome.upgraded ? ', upgraded ro->cow' : ''}).`,
+      { sessionId: session.sessionId, ...outcome }
+    );
+  }
+
+  if (action === 'unmount') {
+    const hostDir = optString(args.hostDir);
+    if (!hostDir) return errResult('Action "unmount" requires "hostDir" (or guestPath).');
+    const removed = session.unmountHostDir(hostDir);
+    if (!removed) {
+      return errResult(
+        `Could not unmount '${hostDir}' (not found, or protected Workspace / /tmp mount).`,
+        { sessionId: session.sessionId, unmounted: false }
+      );
+    }
+    return okResult(`Unmounted extra host mount '${hostDir}'.`, {
+      sessionId: session.sessionId,
+      unmounted: true,
+      target: hostDir,
+    });
+  }
+
+  return errResult(
+    `Invalid mount action '${String(action)}' (expected 'list' | 'request' | 'unmount').`
+  );
+}
+
+async function handleSessionTool({
+  ctx,
+  args,
+  sessionReq,
+}: ToolHandlerInput): Promise<ToolCallOutput> {
+  const action = optString(args.action);
+
+  if (action === 'handoff_status') {
+    const entries = ctx.hub.ledger.listEntries();
+    const servers = ctx.hub.pool.listServers();
+    const lines = [
+      `Handoff Ledger: ${ctx.hub.ledger.ledgerPath}`,
+      `Adopted entries (${entries.length}):`,
+      ...(entries.length === 0
+        ? ['  (none)']
+        : entries.map(
+            (e) =>
+              `  - ${e.serverName} (${e.scope}, disabledInAgy=${e.disabledInAgy}) <- ${e.sourceConfigPath}`
+          )),
+      `Federated MCP connections (${servers.length}):`,
+      ...(servers.length === 0
+        ? ['  (none)']
+        : servers.map(
+            (s) =>
+              `  - ${s.serverName}: ${s.status} (${s.tools.length} tool(s))${
+                s.error ? ` — ${s.error}` : ''
+              }`
+          )),
+    ];
+    return okResult(lines.join('\n'), {
+      ledgerPath: ctx.hub.ledger.ledgerPath,
+      entries,
+      connectedServers: servers.map((s) => ({
+        serverName: s.serverName,
+        status: s.status,
+        toolCount: s.tools.length,
+        error: s.error,
+      })),
+    });
+  }
+
+  if (action === 'reset') {
+    const rebuilt = await ctx.sessions.resetSession(sessionReq);
+    const info = rebuilt.info();
+    return okResult(`Reset nanoneko session '${info.sessionId}'.`, {
+      session: info,
+    });
+  }
+
+  if (action === 'set_os_backend') {
+    const osBackend = optString(args.osBackend);
+    if (
+      osBackend !== 'auto' &&
+      osBackend !== 'native' &&
+      osBackend !== 'wasm-os' &&
+      osBackend !== 'off'
+    ) {
+      return errResult(
+        `Invalid osBackend '${String(osBackend)}' (expected 'auto' | 'native' | 'wasm-os' | 'off').`
+      );
+    }
+    const rebuilt = await ctx.sessions.resetSession({
+      ...sessionReq,
+      osBackend: osBackend as OsSandboxBackendChoice,
+    });
+    const info = rebuilt.info();
+    return okResult(
+      `Updated OS Sandbox backend for session '${info.sessionId}' to '${osBackend}' (available=${info.osSandbox.available}).`,
+      { session: info }
+    );
+  }
+
+  const session = await ctx.sessions.getOrCreate(sessionReq);
+
+  if (action === 'info') {
+    const info = session.info();
+    const lines = [
+      `Session: ${info.sessionId}`,
+      `Workspace: ${info.primaryWorkspaceHostDir} -> ${info.workspaceGuestPath}`,
+      `Sync Mode: ${info.workspaceSync}`,
+      `Network Mode: ${info.networkMode}${
+        info.grantedNetworkDomains.length > 0
+          ? ` (session grants: ${info.grantedNetworkDomains.join(', ')})`
+          : ''
+      }`,
+      `OS Sandbox: enabled=${info.osSandbox.enabled}, backend=${info.osSandbox.backend}, available=${info.osSandbox.available}, booted=${info.osSandbox.booted}`,
+      `PTC Namespaces: ${info.ptcNamespaces.join(', ') || '(none)'}`,
+      `Mounts: ${info.mounts.length} (${info.shadowAliases.length} shadow alias(es))`,
+    ];
+    if (info.warnings.length > 0) {
+      lines.push(`Warnings:\n${info.warnings.map((w) => `  - ${w}`).join('\n')}`);
+    }
+    return okResult(lines.join('\n'), { session: info });
+  }
+
+  if (action === 'set_sync_mode') {
+    const syncMode = optString(args.syncMode);
+    if (syncMode !== 'auto-commit' && syncMode !== 'staged-cow') {
+      return errResult(
+        `Invalid syncMode '${String(syncMode)}' (expected 'auto-commit' | 'staged-cow').`
+      );
+    }
+    session.setWorkspaceSyncMode(syncMode as WorkspaceSyncMode);
+    return okResult(
+      `Workspace Sync Mode for session '${session.sessionId}' set to '${syncMode}'.`,
+      { sessionId: session.sessionId, workspaceSync: syncMode }
+    );
+  }
+
+  if (action === 'set_network_mode') {
+    const networkMode = optString(args.networkMode);
+    if (
+      networkMode !== 'allow' &&
+      networkMode !== 'ask' &&
+      networkMode !== 'bypass' &&
+      networkMode !== 'deny'
+    ) {
+      return errResult(
+        `Invalid networkMode '${String(networkMode)}' (expected 'allow' | 'ask' | 'bypass' | 'deny').`
+      );
+    }
+    session.network.setMode(networkMode as NetworkPolicyMode);
+    return okResult(
+      `Network Policy Mode for session '${session.sessionId}' set to '${networkMode}'.`,
+      { sessionId: session.sessionId, networkMode }
+    );
+  }
+
+  return errResult(
+    `Invalid session action '${String(action)}' (expected 'info' | 'reset' | 'set_sync_mode' | 'set_network_mode' | 'set_os_backend' | 'handoff_status').`
+  );
+}
+
+const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
+  ptc: handlePtcTool,
+  exec: handleExecTool,
+  ptc_discover: handlePtcDiscoverTool,
+  snapshot: handleSnapshotTool,
+  mount: handleMountTool,
+  session: handleSessionTool,
+};
+
 export async function dispatchNanonekoTool(
   ctx: ToolDispatchContext,
   toolName: string,
@@ -364,435 +842,11 @@ export async function dispatchNanonekoTool(
   };
 
   try {
-    switch (toolName) {
-      case 'ptc': {
-        const code = typeof args.code === 'string' ? args.code : '';
-        if (!code.trim()) {
-          return errResult('Missing required non-empty parameter "code".');
-        }
-        const languageRaw = optString(args.language) ?? 'ts';
-        if (languageRaw !== 'ts' && languageRaw !== 'js' && languageRaw !== 'py') {
-          return errResult(`Invalid language '${languageRaw}' (expected 'ts' | 'js' | 'py').`);
-        }
-
-        const session = await ctx.sessions.getOrCreate(sessionReq);
-        const result = await session.execPtc({
-          code,
-          language: languageRaw,
-          cwd: optString(args.cwd),
-          env: optStringMap(args.env),
-          timeoutMs: optNumber(args.timeoutMs),
-          atomic: optBool(args.atomic),
-          requestNetworkDomains: optStringArray(args.requestNetworkDomains),
-          signal,
-        });
-
-        const text = formatExecText(result);
-        const structured: Record<string, unknown> = {
-          sessionId: session.sessionId,
-          ...result,
-        };
-        return result.exitCode === 0 ? okResult(text, structured) : errResult(text, structured);
-      }
-
-      case 'exec': {
-        const script = typeof args.script === 'string' ? args.script : '';
-        if (!script.trim()) {
-          return errResult('Missing required non-empty parameter "script".');
-        }
-        const runtimeRaw = optString(args.runtime) ?? 'auto';
-        if (runtimeRaw !== 'auto' && runtimeRaw !== 'bash' && runtimeRaw !== 'os') {
-          return errResult(`Invalid runtime '${runtimeRaw}' (expected 'auto' | 'bash' | 'os').`);
-        }
-
-        const session = await ctx.sessions.getOrCreate(sessionReq);
-        const result = await session.execShell({
-          script,
-          runtime: runtimeRaw,
-          cwd: optString(args.cwd),
-          stdin: typeof args.stdin === 'string' ? args.stdin : undefined,
-          env: optStringMap(args.env),
-          timeoutMs: optNumber(args.timeoutMs),
-          atomic: optBool(args.atomic),
-          rollbackOnNonZeroExit: optBool(args.rollbackOnNonZeroExit),
-          signal,
-        });
-
-        const text = formatExecText(result);
-        const structured: Record<string, unknown> = {
-          sessionId: session.sessionId,
-          ...result,
-        };
-        return result.exitCode === 0 ? okResult(text, structured) : errResult(text, structured);
-      }
-
-      case 'ptc_discover': {
-        const action = optString(args.action);
-        const language = (optString(args.language) === 'py' ? 'py' : 'ts') as 'ts' | 'py';
-        const session = await ctx.sessions.getOrCreate(sessionReq);
-
-        if (action === 'all') {
-          const full = optBool(args.full) === true;
-          const rendered = session.cell.ptc.all({ language, full });
-          return okResult(rendered, {
-            sessionId: session.sessionId,
-            action,
-            language,
-            namespaces: session.cell.ptc.listNamespaces(),
-            catalog: rendered,
-          });
-        }
-        if (action === 'list') {
-          const ns = optString(args.namespace);
-          if (!ns) return errResult('Action "list" requires "namespace".');
-          const rendered = session.cell.ptc.listNamespace(ns, language);
-          return okResult(rendered, {
-            sessionId: session.sessionId,
-            action,
-            namespace: ns,
-            language,
-            declarations: rendered,
-          });
-        }
-        if (action === 'search') {
-          const query = optString(args.query);
-          if (!query) return errResult('Action "search" requires "query".');
-          const limit = Math.min(Math.max(1, Math.floor(optNumber(args.limit) ?? 8)), 8);
-          const ns = optString(args.namespace);
-
-          const specs = session.cell.ptc.listSpecs(ns);
-          const tokens = query
-            .toLowerCase()
-            .split(/[^a-z0-9_]+/)
-            .filter((t) => t.length > 0);
-
-          const scored = specs
-            .map((spec) => {
-              const effNs = spec.namespace ?? (spec.preset ? 'preset' : 'default');
-              const haystack = `${effNs} ${spec.name} ${spec.description ?? ''} ${JSON.stringify(
-                spec.parameters ?? {}
-              )}`.toLowerCase();
-              let score = 0;
-              for (const tok of tokens) {
-                if (spec.name.toLowerCase().includes(tok)) score += 3;
-                if (effNs.toLowerCase().includes(tok)) score += 2;
-                if (haystack.includes(tok)) score += 1;
-              }
-              return { spec, namespace: effNs, score };
-            })
-            .filter((item) => item.score > 0)
-            .sort((a, b) => b.score - a.score || a.spec.name.localeCompare(b.spec.name))
-            .slice(0, limit);
-
-          const rendered =
-            scored.length === 0
-              ? `No PTC tools matched query "${query}".`
-              : scored
-                  .map(
-                    (m) =>
-                      `- ptc.${m.namespace}.${m.spec.name}: ${
-                        m.spec.description || '(no description)'
-                      }`
-                  )
-                  .join('\n');
-
-          return okResult(rendered, {
-            sessionId: session.sessionId,
-            action,
-            query,
-            matches: scored.map((m) => ({
-              namespace: m.namespace,
-              name: m.spec.name,
-              description: m.spec.description ?? '',
-              score: m.score,
-            })),
-          });
-        }
-        if (action === 'stubs') {
-          const ns = optString(args.namespace);
-          const stubs = ns
-            ? session.cell.ptc.listNamespace(ns, language)
-            : session.cell.ptc.generateStubs(language);
-          return okResult(stubs, {
-            sessionId: session.sessionId,
-            action,
-            language,
-            ...(ns ? { namespace: ns } : {}),
-            stubs,
-          });
-        }
-        return errResult(
-          `Invalid ptc_discover action '${String(action)}' (expected 'all' | 'list' | 'search' | 'stubs').`
-        );
-      }
-
-      case 'snapshot': {
-        const action = optString(args.action);
-        const session = await ctx.sessions.getOrCreate(sessionReq);
-
-        if (action === 'create') {
-          const snap = session.createSnapshot(optString(args.label));
-          return okResult(`Created snapshot ${snap.id}${snap.name ? ` (${snap.name})` : ''}.`, {
-            sessionId: session.sessionId,
-            snapshot: snap,
-          });
-        }
-        if (action === 'list') {
-          const snapshots = session.listSnapshots();
-          const summary =
-            snapshots.length === 0
-              ? 'No active snapshots.'
-              : snapshots
-                  .map((s) => `- ${s.id}${s.name ? ` (${s.name})` : ''} @ ${new Date(s.createdAt).toISOString()}`)
-                  .join('\n');
-          return okResult(summary, { sessionId: session.sessionId, snapshots });
-        }
-        if (action === 'diff') {
-          const groups = session.diffOverlay(optString(args.guestPath));
-          const totalChanges = groups.reduce((acc, g) => acc + g.diffs.length, 0);
-          const lines =
-            totalChanges === 0
-              ? ['No staged Copy-on-Write changes.']
-              : groups.flatMap((g) =>
-                  g.diffs.map((d) => `[${g.guestPath}] ${d.kind.toUpperCase()} ${d.path}`)
-                );
-          return okResult(lines.join('\n'), {
-            sessionId: session.sessionId,
-            totalChanges,
-            groups,
-          });
-        }
-        if (action === 'rollback') {
-          const snapshotId = optString(args.snapshotId);
-          if (!snapshotId) return errResult('Action "rollback" requires "snapshotId".');
-          session.rollbackSnapshot(snapshotId);
-          return okResult(`Rolled back session '${session.sessionId}' to snapshot ${snapshotId}.`, {
-            sessionId: session.sessionId,
-            rolledBackTo: snapshotId,
-          });
-        }
-        if (action === 'commit') {
-          const res = session.commitOverlay(optString(args.guestPath));
-          return okResult(
-            `Committed overlay changes to host: +${res.added} added, ~${res.modified} modified, -${res.deleted} deleted.`,
-            { sessionId: session.sessionId, commit: res }
-          );
-        }
-        if (action === 'discard') {
-          session.discardOverlay(optString(args.guestPath));
-          return okResult('Discarded staged overlay changes.', {
-            sessionId: session.sessionId,
-            discarded: true,
-          });
-        }
-        return errResult(
-          `Invalid snapshot action '${String(action)}' (expected 'create' | 'list' | 'diff' | 'rollback' | 'commit' | 'discard').`
-        );
-      }
-
-      case 'mount': {
-        const action = optString(args.action);
-        const session = await ctx.sessions.getOrCreate(sessionReq);
-
-        if (action === 'list') {
-          const info = session.info();
-          const lines = info.mounts.map(
-            (m) => `- ${m.guestPath} [${m.kind}, ${m.mode}]${m.hostDir ? ` <- ${m.hostDir}` : ''}`
-          );
-          if (info.shadowAliases.length > 0) {
-            lines.push('Shadow Alias Mounts (Single-Overlay):');
-            for (const s of info.shadowAliases) {
-              lines.push(`  - ${s.aliasGuestPath} -> ${s.targetGuestPath}`);
-            }
-          }
-          return okResult(lines.join('\n'), {
-            sessionId: session.sessionId,
-            mounts: info.mounts,
-            shadowAliases: info.shadowAliases,
-          });
-        }
-
-        if (action === 'request') {
-          const hostDir = optString(args.hostDir);
-          if (!hostDir) return errResult('Action "request" requires "hostDir".');
-          const modeRaw = optString(args.mode) ?? 'ro';
-          if (modeRaw !== 'ro' && modeRaw !== 'cow') {
-            return errResult(`Invalid mount mode '${modeRaw}' (expected 'ro' or 'cow').`);
-          }
-          const outcome = await session.requestHostMount({
-            hostDir,
-            mode: modeRaw as HostMountMode,
-            reason: optString(args.reason),
-            signal,
-          });
-          if (!outcome.granted) {
-            return errResult(
-              `Mount request denied for '${outcome.hostDir}': ${outcome.reason ?? 'denied'}`,
-              { sessionId: session.sessionId, ...outcome }
-            );
-          }
-          return okResult(
-            `Mounted '${outcome.hostDir}' at '${outcome.guestPath}' (${outcome.mode}${
-              outcome.reused ? ', reused' : ''
-            }${outcome.upgraded ? ', upgraded ro->cow' : ''}).`,
-            { sessionId: session.sessionId, ...outcome }
-          );
-        }
-
-        if (action === 'unmount') {
-          const hostDir = optString(args.hostDir);
-          if (!hostDir) return errResult('Action "unmount" requires "hostDir" (or guestPath).');
-          const removed = session.unmountHostDir(hostDir);
-          if (!removed) {
-            return errResult(
-              `Could not unmount '${hostDir}' (not found, or protected Workspace / /tmp mount).`,
-              { sessionId: session.sessionId, unmounted: false }
-            );
-          }
-          return okResult(`Unmounted extra host mount '${hostDir}'.`, {
-            sessionId: session.sessionId,
-            unmounted: true,
-            target: hostDir,
-          });
-        }
-
-        return errResult(
-          `Invalid mount action '${String(action)}' (expected 'list' | 'request' | 'unmount').`
-        );
-      }
-
-      case 'session': {
-        const action = optString(args.action);
-
-        if (action === 'handoff_status') {
-          const entries = ctx.hub.ledger.listEntries();
-          const servers = ctx.hub.pool.listServers();
-          const lines = [
-            `Handoff Ledger: ${ctx.hub.ledger.ledgerPath}`,
-            `Adopted entries (${entries.length}):`,
-            ...(entries.length === 0
-              ? ['  (none)']
-              : entries.map(
-                  (e) =>
-                    `  - ${e.serverName} (${e.scope}, disabledInAgy=${e.disabledInAgy}) <- ${e.sourceConfigPath}`
-                )),
-            `Federated MCP connections (${servers.length}):`,
-            ...(servers.length === 0
-              ? ['  (none)']
-              : servers.map(
-                  (s) =>
-                    `  - ${s.serverName}: ${s.status} (${s.tools.length} tool(s))${
-                      s.error ? ` — ${s.error}` : ''
-                    }`
-                )),
-          ];
-          return okResult(lines.join('\n'), {
-            ledgerPath: ctx.hub.ledger.ledgerPath,
-            entries,
-            connectedServers: servers.map((s) => ({
-              serverName: s.serverName,
-              status: s.status,
-              toolCount: s.tools.length,
-              error: s.error,
-            })),
-          });
-        }
-
-        if (action === 'reset') {
-          const rebuilt = await ctx.sessions.resetSession(sessionReq);
-          const info = rebuilt.info();
-          return okResult(`Reset nanoneko session '${info.sessionId}'.`, {
-            session: info,
-          });
-        }
-
-        if (action === 'set_os_backend') {
-          const osBackend = optString(args.osBackend);
-          if (
-            osBackend !== 'auto' &&
-            osBackend !== 'native' &&
-            osBackend !== 'wasm-os' &&
-            osBackend !== 'off'
-          ) {
-            return errResult(
-              `Invalid osBackend '${String(osBackend)}' (expected 'auto' | 'native' | 'wasm-os' | 'off').`
-            );
-          }
-          const rebuilt = await ctx.sessions.resetSession({
-            ...sessionReq,
-            osBackend: osBackend as OsSandboxBackendChoice,
-          });
-          const info = rebuilt.info();
-          return okResult(
-            `Updated OS Sandbox backend for session '${info.sessionId}' to '${osBackend}' (available=${info.osSandbox.available}).`,
-            { session: info }
-          );
-        }
-
-        const session = await ctx.sessions.getOrCreate(sessionReq);
-
-        if (action === 'info') {
-          const info = session.info();
-          const lines = [
-            `Session: ${info.sessionId}`,
-            `Workspace: ${info.primaryWorkspaceHostDir} -> ${info.workspaceGuestPath}`,
-            `Sync Mode: ${info.workspaceSync}`,
-            `Network Mode: ${info.networkMode}${
-              info.grantedNetworkDomains.length > 0
-                ? ` (session grants: ${info.grantedNetworkDomains.join(', ')})`
-                : ''
-            }`,
-            `OS Sandbox: enabled=${info.osSandbox.enabled}, backend=${info.osSandbox.backend}, available=${info.osSandbox.available}, booted=${info.osSandbox.booted}`,
-            `PTC Namespaces: ${info.ptcNamespaces.join(', ') || '(none)'}`,
-            `Mounts: ${info.mounts.length} (${info.shadowAliases.length} shadow alias(es))`,
-          ];
-          if (info.warnings.length > 0) {
-            lines.push(`Warnings:\n${info.warnings.map((w) => `  - ${w}`).join('\n')}`);
-          }
-          return okResult(lines.join('\n'), { session: info });
-        }
-
-        if (action === 'set_sync_mode') {
-          const syncMode = optString(args.syncMode);
-          if (syncMode !== 'auto-commit' && syncMode !== 'staged-cow') {
-            return errResult(
-              `Invalid syncMode '${String(syncMode)}' (expected 'auto-commit' | 'staged-cow').`
-            );
-          }
-          session.setWorkspaceSyncMode(syncMode as WorkspaceSyncMode);
-          return okResult(
-            `Workspace Sync Mode for session '${session.sessionId}' set to '${syncMode}'.`,
-            { sessionId: session.sessionId, workspaceSync: syncMode }
-          );
-        }
-
-        if (action === 'set_network_mode') {
-          const networkMode = optString(args.networkMode);
-          if (
-            networkMode !== 'allow' &&
-            networkMode !== 'ask' &&
-            networkMode !== 'bypass' &&
-            networkMode !== 'deny'
-          ) {
-            return errResult(
-              `Invalid networkMode '${String(networkMode)}' (expected 'allow' | 'ask' | 'bypass' | 'deny').`
-            );
-          }
-          session.network.setMode(networkMode as NetworkPolicyMode);
-          return okResult(
-            `Network Policy Mode for session '${session.sessionId}' set to '${networkMode}'.`,
-            { sessionId: session.sessionId, networkMode }
-          );
-        }
-
-        return errResult(
-          `Invalid session action '${String(action)}' (expected 'info' | 'reset' | 'set_sync_mode' | 'set_network_mode' | 'set_os_backend' | 'handoff_status').`
-        );
-      }
-
-      default:
-        return errResult(`Unknown tool '${toolName}'.`);
+    const handler = TOOL_HANDLERS[toolName];
+    if (!handler) {
+      return errResult(`Unknown tool '${toolName}'.`);
     }
+    return await handler({ ctx, args, sessionReq, signal });
   } catch (err) {
     return errResult(err instanceof Error ? err.message : String(err));
   }

@@ -17,6 +17,7 @@ export interface SessionManagerOptions {
   readonly onMountApproval?: MountApprovalPrompt;
   readonly onNetworkApproval?: NetworkDomainApprovalPrompt;
   readonly onSessionCreated?: (session: SandboxSession) => Promise<void> | void;
+  readonly onSessionDisposed?: (sessionId: string) => void;
 }
 
 export interface ResolveSessionRequest {
@@ -32,6 +33,7 @@ export class SessionManager {
   private readonly registry: SessionBindingRegistry;
   private readonly opts: SessionManagerOptions;
   private readonly sessions = new Map<string, SandboxSession>();
+  private readonly pendingCreations = new Map<string, Promise<SandboxSession>>();
   private disposed = false;
 
   constructor(opts: SessionManagerOptions = {}) {
@@ -55,37 +57,63 @@ export class SessionManager {
 
     const existing = this.sessions.get(sessionId);
     if (existing && !existing.isDisposed) {
-      if (req.workspace) {
-        const resolved = path.resolve(req.workspace);
-        if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
-          // Ensure explicitly passed workspace is attached if not already covered
-          existing.mounts.mountHostDirectory(resolved, 'cow', { isWorkspace: true });
-        }
-      }
       return existing;
     }
 
-    const workspacePaths = this.resolveWorkspacePaths(req.workspace, binding?.workspacePaths, binding?.cwd);
-    const config = loadNanonekoConfig({
-      configPath: this.opts.configPath,
-      workspaceDir: workspacePaths[0],
-      env: this.opts.env,
-      homeDir: this.opts.homeDir,
-    });
-
-    const session = new SandboxSession({
-      sessionId,
-      workspacePaths,
-      config,
-      onMountApproval: this.opts.onMountApproval,
-      onNetworkApproval: this.opts.onNetworkApproval,
-    });
-
-    this.sessions.set(sessionId, session);
-    if (this.opts.onSessionCreated) {
-      await this.opts.onSessionCreated(session);
+    const inflight = this.pendingCreations.get(sessionId);
+    if (inflight) {
+      return inflight;
     }
-    return session;
+
+    const creation = (async () => {
+      const workspacePaths = this.resolveWorkspacePaths(
+        req.workspace,
+        binding?.workspacePaths,
+        binding?.cwd
+      );
+      const config = loadNanonekoConfig({
+        configPath: this.opts.configPath,
+        workspaceDir: workspacePaths[0],
+        env: this.opts.env,
+        homeDir: this.opts.homeDir,
+      });
+
+      const session = new SandboxSession({
+        sessionId,
+        workspacePaths,
+        config,
+        env: this.opts.env,
+        homeDir: this.opts.homeDir,
+        onMountApproval: this.opts.onMountApproval,
+        onNetworkApproval: this.opts.onNetworkApproval,
+      });
+
+      try {
+        if (this.opts.onSessionCreated) {
+          await this.opts.onSessionCreated(session);
+        }
+      } catch (err) {
+        await session.dispose();
+        throw err;
+      }
+
+      if (this.disposed) {
+        await session.dispose();
+        throw new Error('SessionManager has been disposed');
+      }
+
+      this.sessions.set(sessionId, session);
+      return session;
+    })();
+
+    this.pendingCreations.set(sessionId, creation);
+    try {
+      return await creation;
+    } finally {
+      if (this.pendingCreations.get(sessionId) === creation) {
+        this.pendingCreations.delete(sessionId);
+      }
+    }
   }
 
   /**
@@ -115,11 +143,14 @@ export class SessionManager {
 
     await current.dispose();
     this.sessions.delete(sid);
+    this.opts.onSessionDisposed?.(sid);
 
     const rebuilt = new SandboxSession({
       sessionId: sid,
       workspacePaths: workspaces.length > 0 ? workspaces : [current.primaryWorkspaceHostDir],
       config: nextConfig,
+      env: this.opts.env,
+      homeDir: this.opts.homeDir,
       onMountApproval: this.opts.onMountApproval,
       onNetworkApproval: this.opts.onNetworkApproval,
     });
@@ -129,15 +160,17 @@ export class SessionManager {
       rebuilt.network.grantDomains(grantedDomains);
     }
 
-    this.sessions.set(sid, rebuilt);
-    if (this.opts.onSessionCreated) {
-      await this.opts.onSessionCreated(rebuilt);
+    try {
+      if (this.opts.onSessionCreated) {
+        await this.opts.onSessionCreated(rebuilt);
+      }
+    } catch (err) {
+      await rebuilt.dispose();
+      throw err;
     }
-    return rebuilt;
-  }
 
-  listSessions(): SandboxSession[] {
-    return Array.from(this.sessions.values()).filter((s) => !s.isDisposed);
+    this.sessions.set(sid, rebuilt);
+    return rebuilt;
   }
 
   async disposeAll(): Promise<void> {
@@ -147,6 +180,7 @@ export class SessionManager {
     this.sessions.clear();
     for (const s of all) {
       await s.dispose();
+      this.opts.onSessionDisposed?.(s.sessionId);
     }
   }
 
@@ -155,14 +189,27 @@ export class SessionManager {
     bindingWorkspaces?: readonly string[],
     bindingCwd?: string
   ): string[] {
+    const filterExisting = (dirs: readonly string[]) =>
+      dirs.filter((dir) => {
+        try {
+          return fs.existsSync(dir) && fs.statSync(dir).isDirectory();
+        } catch {
+          return false;
+        }
+      });
+
+    // Authoritative SessionStart workspace bindings take precedence over tool-supplied overrides
+    // so an agent turn cannot silently attach unrelated host directories without approval.
+    if (bindingWorkspaces && bindingWorkspaces.length > 0) {
+      const bound = filterExisting(
+        bindingWorkspaces.filter((p) => p.trim().length > 0).map((p) => path.resolve(p.trim()))
+      );
+      if (bound.length > 0) return bound;
+    }
+
     const candidates: string[] = [];
     if (explicitWorkspace?.trim()) {
       candidates.push(path.resolve(explicitWorkspace.trim()));
-    }
-    if (bindingWorkspaces) {
-      for (const p of bindingWorkspaces) {
-        if (p.trim()) candidates.push(path.resolve(p.trim()));
-      }
     }
     if (candidates.length === 0 && bindingCwd?.trim()) {
       candidates.push(path.resolve(bindingCwd.trim()));
@@ -171,14 +218,7 @@ export class SessionManager {
       candidates.push(process.cwd());
     }
 
-    const existing = candidates.filter((dir) => {
-      try {
-        return fs.existsSync(dir) && fs.statSync(dir).isDirectory();
-      } catch {
-        return false;
-      }
-    });
-
+    const existing = filterExisting(candidates);
     if (existing.length === 0) {
       throw new Error(
         `No valid workspace directory found (tried: ${candidates.join(', ')}). Pass an explicit 'workspace' path.`

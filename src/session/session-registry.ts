@@ -1,6 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { getSessionsDir } from '../config/defaults.js';
+import { getSessionsDir, writeJsonAtomic } from '../config/defaults.js';
+
+const MAX_RETAINED_BINDINGS = 100;
+const MAX_BINDING_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface SessionBindingRecord {
   readonly sessionId: string;
@@ -13,14 +16,6 @@ export interface SessionBindingRecord {
 
 function sanitizeFilename(sessionId: string): string {
   return sessionId.replace(/[^a-zA-Z0-9._-]/g, '_');
-}
-
-function writeJsonAtomic(filePath: string, payload: unknown): void {
-  const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmpPath, filePath);
 }
 
 /**
@@ -41,6 +36,7 @@ export class SessionBindingRegistry {
       sessionId: record.sessionId,
       updatedAt: record.updatedAt,
     });
+    this.pruneOldBindings(record.updatedAt);
   }
 
   readBinding(sessionId: string): SessionBindingRecord | undefined {
@@ -61,15 +57,35 @@ export class SessionBindingRegistry {
     return undefined;
   }
 
-  listBindings(): SessionBindingRecord[] {
-    if (!fs.existsSync(this.sessionsDir)) return [];
-    const records: SessionBindingRecord[] = [];
-    for (const entry of fs.readdirSync(this.sessionsDir)) {
-      if (!entry.endsWith('.json') || entry === 'latest.json') continue;
-      const rec = this.readRecordFile(path.join(this.sessionsDir, entry));
-      if (rec) records.push(rec);
+  private pruneOldBindings(nowMs: number): void {
+    try {
+      const files: Array<{ filePath: string; mtimeMs: number }> = [];
+      for (const name of fs.readdirSync(this.sessionsDir)) {
+        if (!name.endsWith('.json') || name === 'latest.json') continue;
+        const filePath = path.join(this.sessionsDir, name);
+        try {
+          const stat = fs.statSync(filePath);
+          if (stat.isFile()) {
+            files.push({ filePath, mtimeMs: stat.mtimeMs });
+          }
+        } catch {
+          // Ignore concurrent removals.
+        }
+      }
+      files.sort((a, b) => b.mtimeMs - a.mtimeMs);
+      for (let i = 0; i < files.length; i++) {
+        const item = files[i]!;
+        if (i >= MAX_RETAINED_BINDINGS || nowMs - item.mtimeMs > MAX_BINDING_AGE_MS) {
+          try {
+            fs.rmSync(item.filePath, { force: true });
+          } catch {
+            // Best-effort pruning.
+          }
+        }
+      }
+    } catch {
+      // Never fail a SessionStart write on pruning issues.
     }
-    return records.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
   private readRecordFile(filePath: string): SessionBindingRecord | undefined {

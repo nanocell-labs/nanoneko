@@ -180,5 +180,90 @@ describe('Single-Overlay Invariant and secret isolation', () => {
       runtime: 'bash',
     });
     expect(readHardDeniedThroughParent.exitCode).not.toBe(0);
+
+    // Live cell.host PolicyVfs (used by OS Sandbox) must also enforce workspace secret denial
+    expect(session.cell.host.policyOptions).toBeDefined();
+    expect(() => session.cell.host.vfs.readFile('/home/agent/workspace/.env')).toThrow();
+  });
+
+  it('keeps an ro ancestor read-only when granting cow to a strict child, revokes grants on guestPath unmount, and prevents double-mount via requestMount', async () => {
+    const root = makeTempDir('nanoneko-ro-child-');
+    const ws = path.join(root, 'workspace');
+    const subWs = path.join(ws, 'nested');
+    const docs = path.join(root, 'docs');
+    const scratch = path.join(docs, 'scratch');
+    const extra = path.join(root, 'extra');
+    fs.mkdirSync(subWs, { recursive: true });
+    fs.mkdirSync(scratch, { recursive: true });
+    fs.mkdirSync(extra, { recursive: true });
+    fs.writeFileSync(path.join(docs, 'readonly.txt'), 'keep\n', 'utf8');
+    fs.writeFileSync(path.join(scratch, 'note.txt'), 'ok\n', 'utf8');
+
+    let approvalPrompts = 0;
+    const cfg = {
+      ...createDefaultConfig(),
+      preApprovedMounts: [{ hostDir: docs, mode: 'ro' as const }],
+    };
+    const session = new SandboxSession({
+      sessionId: 'test-ro-child',
+      workspacePaths: [ws],
+      config: cfg,
+      onMountApproval: async (req) => {
+        approvalPrompts++;
+        return req.access === 'write' ? 'allow-write' : 'allow-read';
+      },
+    });
+    sessions.push(session);
+
+    // Requesting a subpath already covered by cow workspace must reuse without prompting
+    const subRes = await session.requestHostMount({ hostDir: subWs, mode: 'cow' });
+    expect(subRes.granted).toBe(true);
+    expect(subRes.reused).toBe(true);
+    expect(approvalPrompts).toBe(0);
+
+    // Internal ptc.preset.requestMount on workspace subpath must NOT stack a second CoW mount
+    const beforeMountCount = session.cell.listMounts().length;
+    const ptcMount = await session.execPtc({
+      language: 'ts',
+      code: `
+        import ptc from 'ptc';
+        return await ptc.preset.requestMount({ hostDir: ${JSON.stringify(subWs)}, mode: 'cow' });
+      `,
+    });
+    expect(ptcMount.exitCode).toBe(0);
+    expect(session.cell.listMounts().length).toBe(beforeMountCount);
+
+    // Grant cow ONLY to `docs/scratch` inside pre-approved `ro` mount `docs`
+    const scratchGrant = await session.requestHostMount({ hostDir: scratch, mode: 'cow' });
+    expect(scratchGrant.granted).toBe(true);
+    expect(scratchGrant.mode).toBe('cow');
+    expect(approvalPrompts).toBe(1);
+
+    // Writing inside `docs/scratch` succeeds
+    const writeChild = await session.execShell({
+      runtime: 'bash',
+      script: `printf "updated\\n" > "${scratchGrant.guestPath}/note.txt"`,
+    });
+    expect(writeChild.exitCode).toBe(0);
+    expect(fs.readFileSync(path.join(scratch, 'note.txt'), 'utf8')).toBe('updated\n');
+
+    // Writing to sibling file in `docs` MUST still be denied (ancestor remains read-only)
+    const docsGuest = path.posix.dirname(scratchGrant.guestPath!);
+    const writeAncestor = await session.execShell({
+      runtime: 'bash',
+      script: `printf "pwned\\n" > "${docsGuest}/readonly.txt"`,
+    });
+    expect(writeAncestor.exitCode).not.toBe(0);
+    expect(fs.readFileSync(path.join(docs, 'readonly.txt'), 'utf8')).toBe('keep\n');
+
+    // Mount `extra`, unmount by guestPath, and confirm the grant was revoked (prompts again)
+    const extraMount = await session.requestHostMount({ hostDir: extra, mode: 'cow' });
+    expect(extraMount.granted).toBe(true);
+    expect(approvalPrompts).toBe(2);
+
+    expect(session.unmountHostDir(extraMount.guestPath!)).toBe(true);
+    const reMount = await session.requestHostMount({ hostDir: extra, mode: 'cow' });
+    expect(reMount.granted).toBe(true);
+    expect(approvalPrompts).toBe(3);
   });
 });

@@ -19,6 +19,7 @@ import {
 } from '@nanocell/harness-runtime';
 import {
   STATIC_WORKSPACE_SECRET_FILES,
+  canonicalizePath,
   isWorkspaceSecretFilename,
 } from '../config/defaults.js';
 
@@ -90,20 +91,19 @@ export function discoverWorkspaceSecretSubpaths(hostDir: string): string[] {
   return Array.from(found).sort();
 }
 
-function canonicalizePathBestEffort(rawPath: string): string {
-  const resolved = path.resolve(rawPath);
-  try {
-    return fs.realpathSync(resolved);
-  } catch {
-    return resolved;
-  }
+export interface CoveringHostMountMatch {
+  readonly entry: ManagedMountEntry;
+  readonly exact: boolean;
+  readonly relativeSubpath: string;
+  readonly effectiveAccess: 'ro' | 'rw';
 }
 
 /**
  * Enforces the **Single-Overlay Invariant** over a Nanocell `MountLayout`:
  *
- * 1. **Descendant / duplicate requests** reuse the covering mount (upgrading `ro -> cow`
- *    in place when needed) rather than stacking a second Copy-on-Write overlay.
+ * 1. **Descendant / duplicate requests** reuse the covering mount rather than stacking
+ *    a second Copy-on-Write overlay. Upgrading a strict descendant of an `ro` mount keeps
+ *    the ancestor read-only under `PolicyVfs` and grants `rw` only to the approved subtree.
  * 2. **Ancestor requests** wrapping an already-mounted Workspace or Host Mount attach
  *    an **Alias Mount** (`cell.mountAlias`) at every overlapping child prefix so both
  *    paths route to the single authoritative overlay.
@@ -118,6 +118,9 @@ export class SingleOverlayMountManager {
   private readonly extraDenySubpaths: readonly string[];
   private readonly mirrorSymlinks: boolean;
   private readonly workspaceGuestPaths = new Set<string>();
+  /** Originally `ro` mounts upgraded to a CoW backing layer only for specific child subpaths. */
+  private readonly roBaseMounts = new Set<string>();
+  private readonly writableSubpaths = new Map<string, Set<string>>();
   private readonly shadowAliases: ShadowAliasBinding[] = [];
   private readonly disposers = new Map<string, () => void>();
 
@@ -132,7 +135,7 @@ export class SingleOverlayMountManager {
     this.cell = opts.cell;
     this.layout = opts.layout;
     this.hardDenyPosixPaths = opts.hardDenyHostPaths.map((p) =>
-      toPosixHostPath(canonicalizePathBestEffort(p))
+      toPosixHostPath(canonicalizePath(p))
     );
     this.allowWorkspaceSecrets = opts.allowWorkspaceSecrets;
     this.extraDenySubpaths = opts.extraDenySubpaths;
@@ -188,6 +191,47 @@ export class SingleOverlayMountManager {
   }
 
   /**
+   * Locate the deepest active host mount covering `hostDir`, together with its
+   * effective policy access level (`ro` or `rw`) at that exact subpath.
+   */
+  findCoveringHostMount(hostDir: string): CoveringHostMountMatch | undefined {
+    const reqPosix = toPosixHostPath(canonicalizePath(hostDir));
+    const covering = this.listHostMounts()
+      .filter((entry) => entry.hostDir && isSubpathOrEqual(reqPosix, toPosixHostPath(entry.hostDir)))
+      .sort((a, b) => toPosixHostPath(b.hostDir!).length - toPosixHostPath(a.hostDir!).length)[0];
+
+    if (!covering || !covering.hostDir) return undefined;
+    const coverPosix = toPosixHostPath(covering.hostDir);
+    const exact = reqPosix === coverPosix;
+    const relativeSubpath = exact ? '' : reqPosix.slice(coverPosix.length + 1);
+    const effectiveAccess = this.isSubpathWritable(covering, relativeSubpath) ? 'rw' : 'ro';
+    return { entry: covering, exact, relativeSubpath, effectiveAccess };
+  }
+
+  /**
+   * Resolve the host directory corresponding to a guest path or host path argument
+   * so callers can revoke matching `AccessGrantStore` entries accurately.
+   */
+  resolveTargetHostDir(hostDirOrGuestPath: string): string | undefined {
+    const direct =
+      this.layout.getByGuestPath(hostDirOrGuestPath) ?? this.layout.findByHostDir(hostDirOrGuestPath);
+    if (direct?.hostDir) return direct.hostDir;
+
+    const normGuest = normalizePath(hostDirOrGuestPath);
+    for (const entry of this.listHostMounts()) {
+      if (!entry.hostDir) continue;
+      if (isSubpathOrEqual(normGuest, entry.canonicalGuestPath)) {
+        const rel =
+          normGuest === entry.canonicalGuestPath
+            ? ''
+            : normGuest.slice(entry.canonicalGuestPath.length + 1);
+        return rel ? path.join(entry.hostDir, ...rel.split('/')) : entry.hostDir;
+      }
+    }
+    return undefined;
+  }
+
+  /**
    * Attach a host directory (`ro` or `cow`) while strictly preserving the Single-Overlay Invariant.
    */
   mountHostDirectory(
@@ -210,13 +254,36 @@ export class SingleOverlayMountManager {
       .sort((a, b) => toPosixHostPath(b.hostDir!).length - toPosixHostPath(a.hostDir!).length)[0];
 
     if (covering && covering.hostDir) {
-      let upgraded = false;
-      if (mode === 'cow' && covering.mountMode === 'ro') {
-        this.upgradeMountToCowInPlace(covering);
-        upgraded = true;
-      }
       const coverPosix = toPosixHostPath(covering.hostDir);
       const rel = reqPosix === coverPosix ? '' : reqPosix.slice(coverPosix.length + 1);
+      let upgraded = false;
+
+      if (mode === 'cow') {
+        if (rel === '') {
+          if (covering.mountMode === 'ro') {
+            this.upgradeMountToCowInPlace(covering);
+            upgraded = true;
+          }
+          if (this.roBaseMounts.delete(covering.canonicalGuestPath)) {
+            this.writableSubpaths.delete(covering.canonicalGuestPath);
+            upgraded = true;
+          }
+        } else if (!this.isSubpathWritable(covering, rel)) {
+          // Keep the covering ancestor `ro` under PolicyVfs and grant `rw` only to the approved child prefix.
+          if (covering.mountMode === 'ro') {
+            this.upgradeMountToCowInPlace(covering);
+            this.roBaseMounts.add(covering.canonicalGuestPath);
+          }
+          let subSet = this.writableSubpaths.get(covering.canonicalGuestPath);
+          if (!subSet) {
+            subSet = new Set<string>();
+            this.writableSubpaths.set(covering.canonicalGuestPath, subSet);
+          }
+          subSet.add(rel);
+          upgraded = true;
+        }
+      }
+
       const guestPath = rel
         ? joinPath(covering.canonicalGuestPath, rel)
         : covering.canonicalGuestPath;
@@ -224,7 +291,7 @@ export class SingleOverlayMountManager {
         canonicalHostDir: canonical,
         guestPath,
         canonicalMountGuestPath: covering.canonicalGuestPath,
-        mode: covering.mountMode === 'cow' ? 'cow' : 'ro',
+        mode: this.isSubpathWritable(covering, rel) ? 'cow' : 'ro',
         reused: true,
         upgraded,
         shadowAliasesAttached: [],
@@ -294,7 +361,21 @@ export class SingleOverlayMountManager {
   unmountHostDirectory(hostDirOrGuestPath: string): boolean {
     const entry =
       this.layout.getByGuestPath(hostDirOrGuestPath) ?? this.layout.findByHostDir(hostDirOrGuestPath);
-    if (!entry) return false;
+    if (!entry) {
+      // Check if the caller is revoking a granted writable subpath inside an `ro`-base mount.
+      const resolvedHost = this.resolveTargetHostDir(hostDirOrGuestPath) ?? hostDirOrGuestPath;
+      const cover = this.findCoveringHostMount(resolvedHost);
+      if (cover && !cover.exact && this.roBaseMounts.has(cover.entry.canonicalGuestPath)) {
+        const subSet = this.writableSubpaths.get(cover.entry.canonicalGuestPath);
+        if (subSet?.delete(cover.relativeSubpath)) {
+          if (subSet.size === 0) {
+            this.writableSubpaths.delete(cover.entry.canonicalGuestPath);
+          }
+          return true;
+        }
+      }
+      return false;
+    }
     if (entry.kind !== 'extra-host' || this.workspaceGuestPaths.has(entry.canonicalGuestPath)) {
       return false;
     }
@@ -312,6 +393,8 @@ export class SingleOverlayMountManager {
       }
     }
 
+    this.roBaseMounts.delete(entry.canonicalGuestPath);
+    this.writableSubpaths.delete(entry.canonicalGuestPath);
     const dispose = this.disposers.get(entry.canonicalGuestPath);
     this.disposers.delete(entry.canonicalGuestPath);
     if (dispose) {
@@ -341,7 +424,10 @@ export class SingleOverlayMountManager {
   buildPolicy(onAudit?: AuditSink): PolicyVfsOptions {
     const mountAccess = new Map<string, MountAccessLevel>();
     for (const entry of this.layout.list()) {
-      if (entry.mountMode === 'memory' || entry.mountMode === 'cow') {
+      if (
+        entry.mountMode === 'memory' ||
+        (entry.mountMode === 'cow' && !this.roBaseMounts.has(entry.canonicalGuestPath))
+      ) {
         mountAccess.set(entry.canonicalGuestPath, 'rw');
       } else {
         mountAccess.set(entry.canonicalGuestPath, 'ro');
@@ -350,12 +436,30 @@ export class SingleOverlayMountManager {
 
     const extraRules: Array<{ prefix: string; access: MountAccessLevel }> = [];
 
+    // Grant `rw` strictly to approved writable descendant subpaths on `ro`-base mounts.
+    for (const [guestPath, relSet] of this.writableSubpaths.entries()) {
+      const entry = this.layout.getByGuestPath(guestPath);
+      if (!entry) continue;
+      const roots = [entry.canonicalGuestPath, ...entry.aliases, ...entry.mountAliases];
+      for (const rel of relSet) {
+        for (const root of roots) {
+          extraRules.push({ prefix: joinPath(root, rel), access: 'rw' });
+        }
+      }
+    }
+
     // Mirror access & deny subpaths onto ancestor shadow `mountAlias` prefixes
     for (const shadow of this.shadowAliases) {
       const target = this.layout.getByGuestPath(shadow.targetGuestPath);
       if (!target) continue;
       const access = mountAccess.get(target.canonicalGuestPath) ?? 'ro';
       extraRules.push({ prefix: shadow.aliasGuestPath, access });
+      const targetWritable = this.writableSubpaths.get(target.canonicalGuestPath);
+      if (targetWritable) {
+        for (const rel of targetWritable) {
+          extraRules.push({ prefix: joinPath(shadow.aliasGuestPath, rel), access: 'rw' });
+        }
+      }
       for (const relDeny of target.denySubpaths) {
         const cleanRel = relDeny.replace(/^\/+/, '');
         if (cleanRel) {
@@ -398,6 +502,8 @@ export class SingleOverlayMountManager {
       }
     }
     this.shadowAliases.length = 0;
+    this.roBaseMounts.clear();
+    this.writableSubpaths.clear();
     const disposeFns = Array.from(this.disposers.values()).reverse();
     this.disposers.clear();
     for (const fn of disposeFns) {
@@ -417,6 +523,21 @@ export class SingleOverlayMountManager {
       }
     }
     return Array.from(out);
+  }
+
+  private isSubpathWritable(entry: ManagedMountEntry, relativeSubpath: string): boolean {
+    if (entry.mountMode !== 'cow') return false;
+    if (!this.roBaseMounts.has(entry.canonicalGuestPath)) return true;
+    if (!relativeSubpath) return false;
+    const allowed = this.writableSubpaths.get(entry.canonicalGuestPath);
+    if (!allowed || allowed.size === 0) return false;
+    const targetNorm = normalizePath(`/${relativeSubpath}`);
+    for (const prefix of allowed) {
+      if (isSubpathOrEqual(targetNorm, normalizePath(`/${prefix}`))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private hasShadowAlias(aliasGuestPath: string): boolean {
