@@ -33,7 +33,7 @@ export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
   {
     name: 'ptc',
     description:
-      'Execute a TypeScript, JavaScript (QuickJS-NG + Oxc), or Python 3 (Monty) Programmatic Tool Calling (PTC) program inside the nanoneko Core Sandbox with access to ~/workspace VFS, ptc.* federated MCP tools, and policy-guarded HTTP. Prefer for loops, filtering large outputs, and multi-tool orchestration. Keep host-native builds (cargo, dotnet/msbuild, xcodebuild, docker) on run_command.',
+      'Execute a TypeScript, JavaScript (QuickJS-NG + Oxc), or Python 3 (Monty) Programmatic Tool Calling (PTC) program inside the nanoneko Core Sandbox with access to ~/workspace VFS, ptc.* federated MCP tools, and policy-guarded HTTP. QuickJS globals: fs.readFile(p), fs.readBytes(p), fs.writeFile(p, data), fs.exists(p), fs.stat(p), fs.readdir(p), fs.mkdir(p, {recursive}), fs.rm(p, {recursive, force}), fetch, ptc.* (top-level await & return supported). Monty Python 3: pathlib.Path, open(), requests, import ptc. Prefer for loops, filtering large outputs, and multi-tool orchestration. Keep host-native builds (cargo, dotnet/msbuild, xcodebuild, docker) on run_command.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -327,7 +327,8 @@ function formatExecText(params: {
   const runtimeLabel = params.escalatedFrom
     ? `${params.runtime} (escalated from ${params.escalatedFrom})`
     : params.runtime;
-  lines.push(`[nanoneko:${runtimeLabel}] exit=${params.exitCode} (${params.durationMs}ms)`);
+  const durationLabel = `${params.durationMs.toFixed(1)}ms`;
+  lines.push(`[nanoneko:${runtimeLabel}] exit=${params.exitCode} (${durationLabel})`);
   if (params.stdout.trimEnd().length > 0) {
     lines.push(params.stdout.trimEnd());
   }

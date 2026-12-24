@@ -23,7 +23,7 @@ Before calling unfamiliar external tools, inspect the catalog without bloating c
 - Filter, aggregate, and deduplicate large datasets inside the script and return only the concise summary (`return` value or `console.log`/`print`).
 - In TypeScript/JS (`language: "ts"` or `"js"`):
   - `import ptc from 'ptc'` (or use global `ptc`) to call `await ptc.<namespace>.<tool>(args)`.
-  - Use `fs.readFile`, `fs.readBytes`, `fs.writeFile`, `fs.exists`, `fs.stat` (or `import nodeFs from 'node:fs'`) against `~/workspace` (relative paths default to `~/workspace`).
+  - Use `fs.readFile`, `fs.readBytes`, `fs.writeFile`, `fs.exists`, `fs.stat`, `fs.readdir`, `fs.mkdir`, `fs.rm` (or `import nodeFs from 'node:fs'`) against `~/workspace` (relative paths default to `~/workspace`).
   - Use built-in `fetch` / `axios` when outbound network is allowed by the session's **Network Policy Mode**.
 - In Python 3 (`language: "py"`):
   - `import ptc` and call `await ptc.<namespace>.<tool>(...)`.
