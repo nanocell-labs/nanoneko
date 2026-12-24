@@ -6,7 +6,24 @@ English | [简体中文](./README.zh-CN.md)
 
 `nanoneko` brings [Nanocell](https://github.com/nanocell-labs/nanocell)'s containerless, sub-millisecond sandbox and PTC runtime to **Antigravity App** and **Antigravity CLI** as a native Antigravity plugin with full desktop and CLI parity.
 
-## Quickstart
+## Installation & Quickstart
+
+### Option 1: Install via npm (`npx`)
+
+```bash
+# Stages current-platform @nanocell/* runtime dependencies and installs into Antigravity (App & CLI)
+npx @nanocell/agy-nanoneko install
+```
+
+### Option 2: Install a Prebuilt Platform Archive from GitHub Releases
+
+Download the matching archive (`nanoneko-<version>-<platform>.zip`, available for `linux-x64`, `linux-arm64`, `darwin-arm64`, and `win32-x64`) from [GitHub Releases](https://github.com/nanocell-labs/nanoneko/releases) and install it directly:
+
+```bash
+agy plugin install ./nanoneko-<version>-<platform>.zip
+```
+
+### Option 3: Build & Install from Source
 
 ```bash
 pnpm install
@@ -20,13 +37,15 @@ agy plugin validate --strict ./dist/plugin
 agy plugin install ./dist/plugin
 ```
 
-Manage **MCP Handoff**, diagnostics, and safe uninstallation with `nanoneko-ctl`:
+### Management CLI (`nanoneko-ctl`)
+
+Manage diagnostics, **MCP Handoff**, and safe uninstallation via `npx @nanocell/agy-nanoneko` (or the bundled `scripts/nanoneko-ctl.mjs`):
 
 ```bash
-node ./dist/plugin/scripts/nanoneko-ctl.mjs doctor
-node ./dist/plugin/scripts/nanoneko-ctl.mjs mcp adopt <server-name> --disable-agy
-node ./dist/plugin/scripts/nanoneko-ctl.mjs mcp restore
-node ./dist/plugin/scripts/nanoneko-ctl.mjs uninstall
+npx @nanocell/agy-nanoneko doctor
+npx @nanocell/agy-nanoneko mcp adopt <server-name> --disable-agy
+npx @nanocell/agy-nanoneko mcp restore
+npx @nanocell/agy-nanoneko uninstall
 ```
 
 ## Key Capabilities
@@ -60,6 +79,7 @@ node ./dist/plugin/scripts/nanoneko-ctl.mjs uninstall
 
 - [Architecture Specification](./docs/architecture.md) ([简体中文](./docs/architecture.zh-CN.md))
 - [Domain Glossary](./GLOSSARY.md)
+- [Changelog](./CHANGELOG.md) ([简体中文](./CHANGELOG.zh-CN.md))
 - [Repository Standards & Guidelines](./AGENTS.md)
 - Architectural Decision Records:
   - [ADR-0001: Out-of-Process MCP-to-PTC Hub](./docs/adr/0001-out-of-process-mcp-ptc-hub.md)

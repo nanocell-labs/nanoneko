@@ -6,7 +6,24 @@
 
 `nanoneko` 将 [Nanocell](https://github.com/nanocell-labs/nanocell) 的免容器、亚毫秒级沙箱与 PTC 编程调用能力以原生插件形式引入 **Antigravity App** 与 **Antigravity CLI**，并在桌面端与命令行保持完整功能对等。
 
-## 快速开始
+## 安装与快速开始
+
+### 方式一：通过 npm（`npx`）安装
+
+```bash
+# 自动组装当前平台的 @nanocell/* 运行时依赖并安装至 Antigravity（App 与 CLI 同步）
+npx @nanocell/agy-nanoneko install
+```
+
+### 方式二：从 GitHub Releases 直接安装预打包插件
+
+前往 [GitHub Releases](https://github.com/nanocell-labs/nanoneko/releases) 下载对应平台的插件压缩包（`nanoneko-<version>-<platform>.zip`，提供 `linux-x64`、`linux-arm64`、`darwin-arm64`、`win32-x64`），直接安装：
+
+```bash
+agy plugin install ./nanoneko-<version>-<platform>.zip
+```
+
+### 方式三：从源码构建与安装
 
 ```bash
 pnpm install
@@ -20,13 +37,15 @@ agy plugin validate --strict ./dist/plugin
 agy plugin install ./dist/plugin
 ```
 
-使用 `nanoneko-ctl` 进行环境自检、**MCP Handoff** 管理与安全卸载：
+### 管理命令（`nanoneko-ctl`）
+
+通过 `npx @nanocell/agy-nanoneko`（或插件内嵌的 `scripts/nanoneko-ctl.mjs`）执行环境自检、**MCP Handoff** 管理与安全卸载：
 
 ```bash
-node ./dist/plugin/scripts/nanoneko-ctl.mjs doctor
-node ./dist/plugin/scripts/nanoneko-ctl.mjs mcp adopt <server-name> --disable-agy
-node ./dist/plugin/scripts/nanoneko-ctl.mjs mcp restore
-node ./dist/plugin/scripts/nanoneko-ctl.mjs uninstall
+npx @nanocell/agy-nanoneko doctor
+npx @nanocell/agy-nanoneko mcp adopt <server-name> --disable-agy
+npx @nanocell/agy-nanoneko mcp restore
+npx @nanocell/agy-nanoneko uninstall
 ```
 
 ## 核心能力
@@ -60,6 +79,7 @@ node ./dist/plugin/scripts/nanoneko-ctl.mjs uninstall
 
 - [架构设计文档（简体中文）](./docs/architecture.zh-CN.md) | [Architecture Specification (English)](./docs/architecture.md)
 - [领域词汇表（GLOSSARY.md）](./GLOSSARY.md)
+- [更新日志（简体中文）](./CHANGELOG.zh-CN.md) | [Changelog (English)](./CHANGELOG.md)
 - [仓库工程规范（AGENTS.md）](./AGENTS.md)
 - 架构决策记录（英文）：
   - [ADR-0001：进程外 MCP-to-PTC Hub 架构](./docs/adr/0001-out-of-process-mcp-ptc-hub.md)
