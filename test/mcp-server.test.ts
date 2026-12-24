@@ -107,127 +107,138 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
       } as Record<string, string>,
       stderr: 'pipe',
     });
-    transport.stderr?.resume();
+    let serverStderr = '';
+    transport.stderr?.on('data', (chunk: Buffer | string) => {
+      serverStderr += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    });
 
     const client = new Client(
       { name: 'nanoneko-test-client', version: '1.0.0' },
       { capabilities: {} }
     );
     clients.push(client);
-    await client.connect(transport);
+    try {
+      await client.connect(transport);
 
-    // 1. Verify exact 6 tools & eager _meta annotations
-    const listed = await client.listTools();
-    const names = listed.tools.map((t) => t.name);
-    expect(names).toEqual(['ptc', 'exec', 'ptc_discover', 'snapshot', 'mount', 'session']);
+      // 1. Verify exact 6 tools & eager _meta annotations
+      const listed = await client.listTools();
+      const names = listed.tools.map((t) => t.name);
+      expect(names).toEqual(['ptc', 'exec', 'ptc_discover', 'snapshot', 'mount', 'session']);
 
-    const alwaysLoad = listed.tools
-      .filter((t) => (t._meta as Record<string, unknown> | undefined)?.['antigravity/alwaysLoad'] === true)
-      .map((t) => t.name);
-    expect(alwaysLoad).toEqual(['ptc', 'exec']);
+      const alwaysLoad = listed.tools
+        .filter((t) => (t._meta as Record<string, unknown> | undefined)?.['antigravity/alwaysLoad'] === true)
+        .map((t) => t.name);
+      expect(alwaysLoad).toEqual(['ptc', 'exec']);
 
-    // 2. Discover federated MCP server via ptc_discover
-    const disc = await client.callTool({
-      name: 'ptc_discover',
-      arguments: { action: 'search', query: 'echo', workspace: ws, sessionId: 'e2e-1' },
-    });
-    expect(disc.isError).not.toBe(true);
-    expect(JSON.stringify(disc.content)).toContain('mock_echo.echo');
+      // 2. Discover federated MCP server via ptc_discover
+      const disc = await client.callTool({
+        name: 'ptc_discover',
+        arguments: { action: 'search', query: 'echo', workspace: ws, sessionId: 'e2e-1' },
+      });
+      expect(disc.isError).not.toBe(true);
+      expect(JSON.stringify(disc.content)).toContain('mock_echo.echo');
 
-    // 3. Call federated MCP tool from TypeScript PTC (QuickJS) and read/write workspace VFS
-    const tsRes = await client.callTool({
-      name: 'ptc',
-      arguments: {
-        language: 'ts',
-        sessionId: 'e2e-1',
-        workspace: ws,
-        code: `
-          import ptc from 'ptc';
-          const raw = JSON.parse(fs.readFile('/home/agent/workspace/items.json'));
-          const sorted = raw.items.sort((a: number, b: number) => a - b);
-          const reply = await ptc.mock_echo.echo({ text: 'hello-ts-' + sorted.join('') });
-          const dotted = await ptc.call('mock_echo.v1.echo', { text: 'dot-ok' });
-          if (!dotted.ok || dotted.data.tool !== 'v1.echo') {
-            throw new Error('Dotted tool dispatch failed: ' + JSON.stringify(dotted));
-          }
-          fs.writeFile('/home/agent/workspace/ts-out.txt', reply.data.echoed + '\\n');
-          return reply.data.echoed;
-        `,
-      },
-    });
-    expect(tsRes.isError).not.toBe(true);
-    expect(JSON.stringify(tsRes.content)).toContain('HELLO-TS-123');
-    // Auto-commit default synced ts-out.txt to host workspace immediately
-    expect(fs.readFileSync(path.join(ws, 'ts-out.txt'), 'utf8').trim()).toBe('HELLO-TS-123');
+      // 3. Call federated MCP tool from TypeScript PTC (QuickJS) and read/write workspace VFS
+      const tsRes = await client.callTool({
+        name: 'ptc',
+        arguments: {
+          language: 'ts',
+          sessionId: 'e2e-1',
+          workspace: ws,
+          code: `
+            import ptc from 'ptc';
+            const raw = JSON.parse(fs.readFile('/home/agent/workspace/items.json'));
+            const sorted = raw.items.sort((a: number, b: number) => a - b);
+            const reply = await ptc.mock_echo.echo({ text: 'hello-ts-' + sorted.join('') });
+            const dotted = await ptc.call('mock_echo.v1.echo', { text: 'dot-ok' });
+            if (!dotted.ok || dotted.data.tool !== 'v1.echo') {
+              throw new Error('Dotted tool dispatch failed: ' + JSON.stringify(dotted));
+            }
+            fs.writeFile('/home/agent/workspace/ts-out.txt', reply.data.echoed + '\\n');
+            return reply.data.echoed;
+          `,
+        },
+      });
+      expect(tsRes.isError).not.toBe(true);
+      expect(JSON.stringify(tsRes.content)).toContain('HELLO-TS-123');
+      // Auto-commit default synced ts-out.txt to host workspace immediately
+      expect(fs.readFileSync(path.join(ws, 'ts-out.txt'), 'utf8').trim()).toBe('HELLO-TS-123');
 
-    // 4. Call the same federated MCP tool from Python 3 PTC (Monty)
-    const pyRes = await client.callTool({
-      name: 'ptc',
-      arguments: {
-        language: 'py',
-        sessionId: 'e2e-1',
-        workspace: ws,
-        code: `
+      // 4. Call the same federated MCP tool from Python 3 PTC (Monty)
+      const pyRes = await client.callTool({
+        name: 'ptc',
+        arguments: {
+          language: 'py',
+          sessionId: 'e2e-1',
+          workspace: ws,
+          code: `
 import ptc
 res = await ptc.mock_echo.echo(text='hello-py')
 res['data']['echoed']
 `,
-      },
-    });
-    expect(pyRes.isError).not.toBe(true);
-    expect(JSON.stringify(pyRes.content)).toContain('HELLO-PY');
+        },
+      });
+      expect(pyRes.isError).not.toBe(true);
+      expect(JSON.stringify(pyRes.content)).toContain('HELLO-PY');
 
-    // 5. Run WASI 0.3 Bash pipeline (`jq` + `sort`) via `exec`
-    const shRes = await client.callTool({
-      name: 'exec',
-      arguments: {
-        runtime: 'bash',
-        sessionId: 'e2e-1',
-        workspace: ws,
-        script: `jq -r '.items[]' ~/workspace/items.json | sort -n | tr '\\n' ','`,
-      },
-    });
-    expect(shRes.isError).not.toBe(true);
-    expect(JSON.stringify(shRes.content)).toContain('1,2,3,');
+      // 5. Run WASI 0.3 Bash pipeline (`jq` + `sort`) via `exec`
+      const shRes = await client.callTool({
+        name: 'exec',
+        arguments: {
+          runtime: 'bash',
+          sessionId: 'e2e-1',
+          workspace: ws,
+          script: `jq -r '.items[]' ~/workspace/items.json | sort -n | tr '\\n' ','`,
+        },
+      });
+      expect(shRes.isError).not.toBe(true);
+      expect(JSON.stringify(shRes.content)).toContain('1,2,3,');
 
-    // 6. Switch to staged-cow, snapshot, edit, diff, rollback
-    await client.callTool({
-      name: 'session',
-      arguments: { action: 'set_sync_mode', syncMode: 'staged-cow', sessionId: 'e2e-1' },
-    });
-    const snapRes = await client.callTool({
-      name: 'snapshot',
-      arguments: { action: 'create', label: 'clean-state', sessionId: 'e2e-1' },
-    });
-    const snapId = (
-      snapRes.structuredContent as { snapshot: { id: string } }
-    ).snapshot.id;
+      // 6. Switch to staged-cow, snapshot, edit, diff, rollback
+      await client.callTool({
+        name: 'session',
+        arguments: { action: 'set_sync_mode', syncMode: 'staged-cow', sessionId: 'e2e-1' },
+      });
+      const snapRes = await client.callTool({
+        name: 'snapshot',
+        arguments: { action: 'create', label: 'clean-state', sessionId: 'e2e-1' },
+      });
+      const snapId = (
+        snapRes.structuredContent as { snapshot: { id: string } }
+      ).snapshot.id;
 
-    await client.callTool({
-      name: 'exec',
-      arguments: {
-        runtime: 'bash',
-        sessionId: 'e2e-1',
-        script: 'echo staged > ~/workspace/staged-only.txt',
-      },
-    });
-    expect(fs.existsSync(path.join(ws, 'staged-only.txt'))).toBe(false);
+      await client.callTool({
+        name: 'exec',
+        arguments: {
+          runtime: 'bash',
+          sessionId: 'e2e-1',
+          script: 'echo staged > ~/workspace/staged-only.txt',
+        },
+      });
+      expect(fs.existsSync(path.join(ws, 'staged-only.txt'))).toBe(false);
 
-    const diffRes = await client.callTool({
-      name: 'snapshot',
-      arguments: { action: 'diff', sessionId: 'e2e-1' },
-    });
-    expect(JSON.stringify(diffRes.content)).toContain('staged-only.txt');
+      const diffRes = await client.callTool({
+        name: 'snapshot',
+        arguments: { action: 'diff', sessionId: 'e2e-1' },
+      });
+      expect(JSON.stringify(diffRes.content)).toContain('staged-only.txt');
 
-    await client.callTool({
-      name: 'snapshot',
-      arguments: { action: 'rollback', snapshotId: snapId, sessionId: 'e2e-1' },
-    });
-    const diffAfterRollback = await client.callTool({
-      name: 'snapshot',
-      arguments: { action: 'diff', sessionId: 'e2e-1' },
-    });
-    expect(JSON.stringify(diffAfterRollback.content)).toContain('No staged Copy-on-Write changes');
+      await client.callTool({
+        name: 'snapshot',
+        arguments: { action: 'rollback', snapshotId: snapId, sessionId: 'e2e-1' },
+      });
+      const diffAfterRollback = await client.callTool({
+        name: 'snapshot',
+        arguments: { action: 'diff', sessionId: 'e2e-1' },
+      });
+      expect(JSON.stringify(diffAfterRollback.content)).toContain('No staged Copy-on-Write changes');
+    } catch (err) {
+      if (serverStderr.trim()) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(`${msg}\n--- mcp-server stderr ---\n${serverStderr.trim()}`);
+      }
+      throw err;
+    }
   });
 
   it('prevents unapproved workspace overrides on existing sessions, serializes parallel initialization, isolates multi-session MCP servers, and tests elicitation handlers', async () => {

@@ -543,8 +543,7 @@ export class SandboxSession {
       );
     }
 
-    this.syncLivePolicy();
-    const scopedView = this.cell.withPolicy(this.livePolicy);
+    const scopedView = this.syncLivePolicy();
     const nativeVfs = isNativeVfsAdapter(scopedView.vfs) ? scopedView.vfs : undefined;
     const netPolicy = this.network.toNanocellPolicy();
 
@@ -670,7 +669,7 @@ export class SandboxSession {
       osAvailable: osAllowed,
     });
 
-    this.syncLivePolicy();
+    const scopedView = this.syncLivePolicy();
 
     if (selected === 'os') {
       const osRes = await this.cell.execLinux(params.script, {
@@ -698,7 +697,6 @@ export class SandboxSession {
       };
     }
 
-    const scopedView = this.cell.withPolicy(this.livePolicy);
     let netPolicy = this.network.toNanocellPolicy();
 
     const preSnap =
@@ -955,15 +953,17 @@ export class SandboxSession {
     await this.cell.close();
   }
 
-  private syncLivePolicy(): void {
+  private syncLivePolicy() {
     this.livePolicy = this.mounts.buildPolicy();
-    this.livePolicyVfs = this.cell.withPolicy(this.livePolicy).vfs;
+    const scopedView = this.cell.withPolicy(this.livePolicy);
+    this.livePolicyVfs = scopedView.vfs;
     const cellHost = this.cell.host as { policyOptions?: PolicyVfsOptions; vfs: Vfs };
     cellHost.policyOptions = this.livePolicy;
     cellHost.vfs = this.livePolicyVfs;
     if (this.osHost) {
       (this.osHost as { policyOptions?: PolicyVfsOptions }).policyOptions = this.livePolicy;
     }
+    return scopedView;
   }
 
   private registerSingleOverlayMountBridges(): void {
