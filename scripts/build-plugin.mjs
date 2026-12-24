@@ -12,12 +12,6 @@ const scriptsOutDir = path.join(outDir, 'scripts');
 
 const skipStageDeps = process.argv.includes('--no-stage-deps');
 
-const EXTERNAL_ROOT_PACKAGES = [
-  '@nanocell/core',
-  '@nanocell/harness-runtime',
-  '@nanocell/runtime-wasm-os',
-];
-
 function copyDirRecursive(src, dst) {
   fs.mkdirSync(dst, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
@@ -38,63 +32,6 @@ function syncVersionIntoManifest(manifestPath) {
     manifest.version = pkg.version.trim();
   }
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-}
-
-function resolvePackageDir(pkgName, startDir) {
-  const parts = pkgName.split('/');
-  let dir = path.resolve(startDir);
-  while (true) {
-    const candidate =
-      path.basename(dir) === 'node_modules'
-        ? path.join(dir, ...parts)
-        : path.join(dir, 'node_modules', ...parts);
-    if (fs.existsSync(path.join(candidate, 'package.json'))) {
-      return fs.realpathSync(candidate);
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
-}
-
-/**
- * Stage the minimal transitive closure of native/WASI external runtime packages
- * (`@nanocell/*` and optional `unkernel`) into `dist/plugin/node_modules/` so
- * `agy plugin install ./dist/plugin` produces a self-contained plugin directory.
- */
-function stageRuntimeDependencies(targetPluginDir) {
-  const rootNm = path.join(repoRoot, 'node_modules');
-  const collected = new Map();
-
-  function collect(pkgName, fromDir) {
-    if (collected.has(pkgName)) return;
-    const pkgDir = resolvePackageDir(pkgName, fromDir);
-    if (!pkgDir) return;
-    collected.set(pkgName, pkgDir);
-
-    const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
-    const deps = [
-      ...Object.keys(pkg.dependencies ?? {}),
-      ...Object.keys(pkg.optionalDependencies ?? {}),
-    ];
-    for (const dep of deps) {
-      collect(dep, pkgDir);
-    }
-  }
-
-  for (const rootPkg of EXTERNAL_ROOT_PACKAGES) {
-    collect(rootPkg, rootNm);
-  }
-
-  const outNm = path.join(targetPluginDir, 'node_modules');
-  fs.mkdirSync(outNm, { recursive: true });
-  for (const [pkgName, srcDir] of collected.entries()) {
-    const dstDir = path.join(outNm, ...pkgName.split('/'));
-    fs.mkdirSync(path.dirname(dstDir), { recursive: true });
-    fs.cpSync(srcDir, dstDir, { recursive: true, dereference: true });
-  }
-
-  return collected.size;
 }
 
 async function main() {
@@ -165,9 +102,10 @@ async function main() {
       `Assembled lean Antigravity plugin bundle at ${outDir} (--no-stage-deps)\n`
     );
   } else {
-    const stagedCount = stageRuntimeDependencies(outDir);
+    const { stageRuntimeDependencies } = await import('../dist/cli/stage-runtime-deps.js');
+    const staged = stageRuntimeDependencies(path.join(repoRoot, 'node_modules'), outDir);
     process.stdout.write(
-      `Assembled self-contained Antigravity plugin bundle at ${outDir} (${stagedCount} runtime packages staged)\n`
+      `Assembled self-contained Antigravity plugin bundle at ${outDir} (${staged.length} runtime packages staged)\n`
     );
   }
 }

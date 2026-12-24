@@ -159,4 +159,20 @@ describe('release packaging and install-time dependency staging', () => {
     expect(notes).toContain('## English');
     expect(notes).toContain('## 简体中文');
   });
+
+  it('executes nanoneko-ctl when invoked through a symlinked bin directory (npm/npx parity)', () => {
+    const tmp = makeTempDir('nanoneko-symlink-bin-');
+    const linkDir = path.join(tmp, 'cli-link');
+    fs.symlinkSync(
+      path.resolve('dist/cli'),
+      linkDir,
+      process.platform === 'win32' ? 'junction' : 'dir'
+    );
+
+    const res = spawnSync(process.execPath, [path.join(linkDir, 'nanoneko-ctl.js'), 'help'], {
+      encoding: 'utf8',
+    });
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain('nanoneko-ctl');
+  });
 });

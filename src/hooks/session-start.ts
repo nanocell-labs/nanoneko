@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isMainModule } from '../config/defaults.js';
 import { SessionBindingRegistry } from '../session/session-registry.js';
 
 export interface SessionStartHookInput {
@@ -98,10 +98,6 @@ export async function runSessionStartHookCli(): Promise<void> {
   }
 }
 
-const isMain =
-  process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
-
-if (isMain) {
+if (isMainModule(import.meta.url)) {
   void runSessionStartHookCli();
 }

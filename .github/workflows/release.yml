@@ -209,13 +209,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Sync version & build lean npm package
+      - name: Sync release version before npm publish
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          node scripts/set-version.mjs "$RELEASE_VERSION"
-          pnpm build:ts
-          pnpm build:plugin:lean
+        run: node scripts/set-version.mjs "$RELEASE_VERSION"
 
       - name: Extract bilingual release notes from CHANGELOG.md & CHANGELOG.zh-CN.md
         id: changelog

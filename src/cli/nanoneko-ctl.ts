@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import {
   isOsSandboxPackageAvailable,
   resolveOsSandboxBackend,
@@ -13,6 +13,7 @@ import {
   getHandoffLedgerPath,
   getNanonekoConfigPath,
   getPluginDataDir,
+  isMainModule,
   isWasmOsJspiSupported,
 } from '../config/defaults.js';
 import { loadNanonekoConfig } from '../config/loader.js';
@@ -35,7 +36,7 @@ function printHelp(): string {
     'Usage:',
     '  nanoneko-ctl mcp status [--json]',
     '  nanoneko-ctl mcp adopt <server-name> [--workspace <path>] [--disable-agy]',
-    '  nanoneko-ctl mcp release <server-name>',
+    '  nanoneko-ctl mcp release <server-name> [--workspace <path>]',
     '  nanoneko-ctl mcp restore',
     '  nanoneko-ctl install [--plugin-dir <path>]',
     '  nanoneko-ctl uninstall [--keep-handoff]',
@@ -75,6 +76,23 @@ function parseFlagValue(args: readonly string[], flag: string): string | undefin
   const idx = args.indexOf(flag);
   if (idx < 0 || idx + 1 >= args.length) return undefined;
   return args[idx + 1];
+}
+
+function firstPositionalArg(
+  args: readonly string[],
+  valueFlags: ReadonlySet<string>
+): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (valueFlags.has(arg)) {
+      i++;
+      continue;
+    }
+    if (!arg.startsWith('-')) {
+      return arg;
+    }
+  }
+  return undefined;
 }
 
 export function runNanonekoCtl(
@@ -126,7 +144,7 @@ export function runNanonekoCtl(
       }
 
       if (sub === 'adopt') {
-        const serverName = rest.find((a) => !a.startsWith('-'));
+        const serverName = firstPositionalArg(rest, new Set(['--workspace']));
         if (!serverName) {
           return {
             exitCode: 1,
@@ -149,11 +167,16 @@ export function runNanonekoCtl(
       }
 
       if (sub === 'release') {
-        const serverName = rest.find((a) => !a.startsWith('-'));
+        const serverName = firstPositionalArg(rest, new Set(['--workspace']));
         if (!serverName) {
-          return { exitCode: 1, stdout: '', stderr: 'Usage: nanoneko-ctl mcp release <server-name>\n' };
+          return {
+            exitCode: 1,
+            stdout: '',
+            stderr: 'Usage: nanoneko-ctl mcp release <server-name> [--workspace <path>]\n',
+          };
         }
-        const outcome = ledger.release(serverName);
+        const workspaceDir = parseFlagValue(rest, '--workspace');
+        const outcome = ledger.release(serverName, { workspaceDir });
         if (outcome.status === 'error') {
           return { exitCode: 1, stdout: '', stderr: `${outcome.message ?? 'Release failed'}\n` };
         }
@@ -310,11 +333,7 @@ export function runNanonekoCtl(
   }
 }
 
-const isMain =
-  process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
-
-if (isMain) {
+if (isMainModule(import.meta.url)) {
   const result = runNanonekoCtl(process.argv.slice(2));
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
