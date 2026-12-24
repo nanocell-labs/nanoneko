@@ -6,7 +6,28 @@
 
 `nanoneko` 将 [Nanocell](https://github.com/nanocell-labs/nanocell) 的免容器、亚毫秒级沙箱与 PTC 编程调用能力以原生插件形式引入 **Antigravity App** 与 **Antigravity CLI**，并在桌面端与命令行保持完整功能对等。
 
-> **当前状态**：系统架构、仓库规范、领域词汇表与架构决策记录（ADR）已定稿，核心运行时即将进入实现阶段。
+## 快速开始
+
+```bash
+pnpm install
+pnpm build
+pnpm test
+
+# 严格校验构建产物是否符合 Antigravity 原生插件规范
+agy plugin validate --strict ./dist/plugin
+
+# 本地安装至 Antigravity（App 与 CLI 自动同步）
+agy plugin install ./dist/plugin
+```
+
+使用 `nanoneko-ctl` 进行环境自检、**MCP Handoff** 管理与安全卸载：
+
+```bash
+node ./dist/plugin/scripts/nanoneko-ctl.mjs doctor
+node ./dist/plugin/scripts/nanoneko-ctl.mjs mcp adopt <server-name> --disable-agy
+node ./dist/plugin/scripts/nanoneko-ctl.mjs mcp restore
+node ./dist/plugin/scripts/nanoneko-ctl.mjs uninstall
+```
 
 ## 核心能力
 

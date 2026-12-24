@@ -6,7 +6,28 @@ English | [简体中文](./README.zh-CN.md)
 
 `nanoneko` brings [Nanocell](https://github.com/nanocell-labs/nanocell)'s containerless, sub-millisecond sandbox and PTC runtime to **Antigravity App** and **Antigravity CLI** as a native Antigravity plugin with full desktop and CLI parity.
 
-> **Status**: Architecture, repository standards, domain glossary, and ADRs are finalized; runtime implementation is in progress.
+## Quickstart
+
+```bash
+pnpm install
+pnpm build
+pnpm test
+
+# Validate the assembled native Antigravity plugin strictly
+agy plugin validate --strict ./dist/plugin
+
+# Install locally into Antigravity (syncs across App & CLI)
+agy plugin install ./dist/plugin
+```
+
+Manage **MCP Handoff**, diagnostics, and safe uninstallation with `nanoneko-ctl`:
+
+```bash
+node ./dist/plugin/scripts/nanoneko-ctl.mjs doctor
+node ./dist/plugin/scripts/nanoneko-ctl.mjs mcp adopt <server-name> --disable-agy
+node ./dist/plugin/scripts/nanoneko-ctl.mjs mcp restore
+node ./dist/plugin/scripts/nanoneko-ctl.mjs uninstall
+```
 
 ## Key Capabilities
 
