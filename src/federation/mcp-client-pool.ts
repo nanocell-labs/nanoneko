@@ -104,6 +104,7 @@ function mapMcpToolResultToPtcReply(result: {
 export class McpClientPool {
   private readonly active = new Map<string, ActiveClientHandle>();
   private readonly connecting = new Map<string, Promise<void>>();
+  private readonly disconnecting = new Set<Promise<void>>();
   private readonly errors = new Map<
     string,
     { serverName: string; spec: FederatedMcpServerSpec; error: string }
@@ -361,7 +362,10 @@ export class McpClientPool {
 
   async closeAll(): Promise<void> {
     const keys = Array.from(this.active.keys());
-    await Promise.all(keys.map((key) => this.disconnectByKey(key)));
+    await Promise.all([
+      ...keys.map((key) => this.disconnectByKey(key)),
+      ...Array.from(this.disconnecting),
+    ]);
     this.errors.clear();
   }
 
@@ -372,10 +376,18 @@ export class McpClientPool {
     if (!handle) return;
     handle.transport.onclose = undefined;
     handle.client.onclose = undefined;
+    const closing = (async () => {
+      try {
+        await handle.client.close();
+      } catch {
+        // ignore teardown errors
+      }
+    })();
+    this.disconnecting.add(closing);
     try {
-      await handle.client.close();
-    } catch {
-      // ignore teardown errors
+      await closing;
+    } finally {
+      this.disconnecting.delete(closing);
     }
   }
 }

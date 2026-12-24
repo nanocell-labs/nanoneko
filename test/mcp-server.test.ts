@@ -107,6 +107,7 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
       } as Record<string, string>,
       stderr: 'pipe',
     });
+    transport.stderr?.resume();
 
     const client = new Client(
       { name: 'nanoneko-test-client', version: '1.0.0' },
