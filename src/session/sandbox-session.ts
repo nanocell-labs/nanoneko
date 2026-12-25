@@ -90,6 +90,7 @@ export interface PtcExecResult {
   readonly stdoutTruncated: boolean;
   readonly stderrTruncated: boolean;
   readonly durationMs: number;
+  readonly rolledBack?: boolean;
   readonly syncCommit?: CommitResult;
   readonly blockedDomains?: readonly string[];
 }
@@ -116,6 +117,7 @@ export interface ShellExecResult {
   readonly stdoutTruncated: boolean;
   readonly stderrTruncated: boolean;
   readonly durationMs: number;
+  readonly rolledBack?: boolean;
   readonly syncCommit?: CommitResult;
   readonly blockedDomains?: readonly string[];
 }
@@ -654,11 +656,13 @@ export class SandboxSession {
       let syncCommit: CommitResult | undefined;
       let exitCode = res.exitCode;
       let error = res.error;
+      let rolledBack = params.atomic === true && res.exitCode !== 0;
       if (res.exitCode === 0) {
         const syncOutcome = this.syncAutoCommitOrRollback(autoSnap?.id);
         syncCommit = syncOutcome.commit;
         if (syncOutcome.syncError) {
           exitCode = 1;
+          rolledBack = true;
           error = error ? `${error}\n${syncOutcome.syncError}` : syncOutcome.syncError;
         }
       } else if (this.workspaceSync === 'auto-commit') {
@@ -678,6 +682,7 @@ export class SandboxSession {
         stdoutTruncated: res.stdoutTruncated || outTrunc.truncated,
         stderrTruncated: res.stderrTruncated || errTrunc.truncated,
         durationMs: res.durationMs,
+        ...(rolledBack ? { rolledBack: true } : {}),
         ...(syncCommit ? { syncCommit } : {}),
         ...(blockedDomains.length > 0 ? { blockedDomains } : {}),
       };
@@ -755,11 +760,16 @@ export class SandboxSession {
         let syncCommit: CommitResult | undefined;
         let exitCode = osRes.exitCode;
         let stderr = osRes.stderr;
+        let rolledBack =
+          params.atomic === true &&
+          params.rollbackOnNonZeroExit === true &&
+          osRes.exitCode !== 0;
         if (osRes.exitCode === 0) {
           const syncOutcome = this.syncAutoCommitOrRollback(autoSnap?.id);
           syncCommit = syncOutcome.commit;
           if (syncOutcome.syncError) {
             exitCode = 1;
+            rolledBack = true;
             stderr = stderr ? `${stderr.trimEnd()}\n${syncOutcome.syncError}\n` : `${syncOutcome.syncError}\n`;
           }
         } else if (this.workspaceSync === 'auto-commit') {
@@ -775,6 +785,7 @@ export class SandboxSession {
           stdoutTruncated: Boolean(osRes.stdoutTruncated) || outTrunc.truncated,
           stderrTruncated: Boolean(osRes.stderrTruncated) || errTrunc.truncated,
           durationMs: osRes.durationMs,
+          ...(rolledBack ? { rolledBack: true } : {}),
           ...(syncCommit ? { syncCommit } : {}),
         };
       }
@@ -863,11 +874,16 @@ export class SandboxSession {
           let syncCommit: CommitResult | undefined;
           let exitCode = osRes.exitCode;
           let stderr = osRes.stderr;
+          let rolledBack =
+            params.atomic === true &&
+            params.rollbackOnNonZeroExit === true &&
+            osRes.exitCode !== 0;
           if (osRes.exitCode === 0) {
             const syncOutcome = this.syncAutoCommitOrRollback(autoSnap?.id);
             syncCommit = syncOutcome.commit;
             if (syncOutcome.syncError) {
               exitCode = 1;
+              rolledBack = true;
               stderr = stderr
                 ? `${stderr.trimEnd()}\n${syncOutcome.syncError}\n`
                 : `${syncOutcome.syncError}\n`;
@@ -886,6 +902,7 @@ export class SandboxSession {
             stdoutTruncated: Boolean(osRes.stdoutTruncated) || outTrunc.truncated,
             stderrTruncated: Boolean(osRes.stderrTruncated) || errTrunc.truncated,
             durationMs: osRes.durationMs,
+            ...(rolledBack ? { rolledBack: true } : {}),
             ...(syncCommit ? { syncCommit } : {}),
           };
         }
@@ -911,11 +928,16 @@ export class SandboxSession {
         let syncCommit: CommitResult | undefined;
         let exitCode = bashRes.exitCode;
         let stderr = bashRes.stderr;
+        let rolledBack =
+          params.atomic === true &&
+          params.rollbackOnNonZeroExit === true &&
+          bashRes.exitCode !== 0;
         if (bashRes.exitCode === 0) {
           const syncOutcome = this.syncAutoCommitOrRollback(autoSnap?.id);
           syncCommit = syncOutcome.commit;
           if (syncOutcome.syncError) {
             exitCode = 1;
+            rolledBack = true;
             stderr = stderr
               ? `${stderr.trimEnd()}\n${syncOutcome.syncError}\n`
               : `${syncOutcome.syncError}\n`;
@@ -934,6 +956,7 @@ export class SandboxSession {
           stdoutTruncated: bashRes.stdoutTruncated || outTrunc.truncated,
           stderrTruncated: bashRes.stderrTruncated || errTrunc.truncated,
           durationMs: bashRes.durationMs,
+          ...(rolledBack ? { rolledBack: true } : {}),
           ...(syncCommit ? { syncCommit } : {}),
           ...(blockedDomains.length > 0 ? { blockedDomains } : {}),
         };

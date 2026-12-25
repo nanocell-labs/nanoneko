@@ -327,6 +327,7 @@ function formatExecText(params: {
   stderr: string;
   value?: unknown;
   error?: string;
+  rolledBack?: boolean;
   blockedDomains?: readonly string[];
 }): string {
   const lines: string[] = [];
@@ -348,6 +349,13 @@ function formatExecText(params: {
   }
   if (params.error) {
     lines.push(`error: ${params.error}`);
+  }
+  if (
+    params.rolledBack &&
+    !params.error?.includes('rolled back') &&
+    !params.stderr.includes('rolled back')
+  ) {
+    lines.push('VFS rollback: atomic rollback applied.');
   }
   if (params.blockedDomains && params.blockedDomains.length > 0) {
     lines.push(

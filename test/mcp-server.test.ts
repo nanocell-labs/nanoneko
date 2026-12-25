@@ -322,6 +322,71 @@ res['data']['echoed']
         arguments: { action: 'diff', sessionId: 'e2e-1' },
       });
       expect(JSON.stringify(diffAfterRollback.content)).toContain('No staged Copy-on-Write changes');
+
+      // 7. Atomic rollback notifications in both exec (`rollbackOnNonZeroExit`) and ptc (`atomic: true`)
+      step = 'atomic_rollback_notice';
+      const atomicBashRollback = await client.callTool({
+        name: 'exec',
+        arguments: {
+          runtime: 'bash',
+          sessionId: 'e2e-1',
+          atomic: true,
+          rollbackOnNonZeroExit: true,
+          script: 'echo temp > ~/workspace/rolled-back.txt && exit 7',
+        },
+      });
+      expect(atomicBashRollback.isError).toBe(true);
+      expect(JSON.stringify(atomicBashRollback.content)).toContain(
+        'VFS rollback: atomic rollback applied.'
+      );
+      expect(
+        (atomicBashRollback.structuredContent as { rolledBack?: boolean }).rolledBack
+      ).toBe(true);
+
+      const atomicBashKeep = await client.callTool({
+        name: 'exec',
+        arguments: {
+          runtime: 'bash',
+          sessionId: 'e2e-1',
+          atomic: true,
+          rollbackOnNonZeroExit: false,
+          script: 'echo kept > ~/workspace/kept-on-nonzero.txt && exit 7',
+        },
+      });
+      expect(atomicBashKeep.isError).toBe(true);
+      expect(JSON.stringify(atomicBashKeep.content)).not.toContain('VFS rollback:');
+      expect(
+        (atomicBashKeep.structuredContent as { rolledBack?: boolean }).rolledBack
+      ).toBeUndefined();
+
+      const atomicPtcRollback = await client.callTool({
+        name: 'ptc',
+        arguments: {
+          language: 'ts',
+          sessionId: 'e2e-1',
+          atomic: true,
+          code: `fs.writeFile('/home/agent/workspace/ptc-rolled-back.txt', 'dirty'); throw new Error('boom');`,
+        },
+      });
+      expect(atomicPtcRollback.isError).toBe(true);
+      expect(JSON.stringify(atomicPtcRollback.content)).toContain(
+        'VFS rollback: atomic rollback applied.'
+      );
+      expect(
+        (atomicPtcRollback.structuredContent as { rolledBack?: boolean }).rolledBack
+      ).toBe(true);
+
+      const verifyRollbackFiles = await client.callTool({
+        name: 'exec',
+        arguments: {
+          runtime: 'bash',
+          sessionId: 'e2e-1',
+          script:
+            'test ! -e ~/workspace/rolled-back.txt && test -e ~/workspace/kept-on-nonzero.txt && test ! -e ~/workspace/ptc-rolled-back.txt && echo ROLLBACK_STATE_OK',
+        },
+      });
+      expect(verifyRollbackFiles.isError).not.toBe(true);
+      expect(JSON.stringify(verifyRollbackFiles.content)).toContain('ROLLBACK_STATE_OK');
     } catch (err) {
       if (childExit === 'running') {
         await new Promise((resolve) => setTimeout(resolve, 100));
