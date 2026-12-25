@@ -8,9 +8,9 @@
 
 ## 安装与快速开始
 
-### 推荐方式：通过 npm 或 pnpm 全局安装
+### 推荐方式：通过 npm、pnpm 或 Vite+ 全局安装
 
-通过 npm 或 pnpm 全局安装 `@nanocell/agy-nanoneko`，方便平时查看版本、升级和卸载，同时会在 `PATH` 中提供 `nanoneko-ctl`（别名 `nanoneko`）命令；随后运行 `nanoneko-ctl install`，自动准备好当前平台的 `@nanocell/*` 运行时依赖并安装到 Antigravity（App 与 CLI 自动同步）。
+通过 npm、pnpm 或 Vite+ 全局安装 `@nanocell/agy-nanoneko`，方便平时查看版本、升级和卸载，同时会在 `PATH` 中提供 `nanoneko-ctl`（别名 `nanoneko`）命令；随后运行 `nanoneko-ctl install`，自动准备好当前平台的 `@nanocell/*` 运行时依赖并安装到 Antigravity（App 与 CLI 自动同步）。
 
 使用 **npm**：
 
@@ -23,6 +23,13 @@ nanoneko-ctl install
 
 ```bash
 pnpm add -g @nanocell/agy-nanoneko
+nanoneko-ctl install
+```
+
+或使用 **Vite+**（`vp`）：
+
+```bash
+vp install -g @nanocell/agy-nanoneko
 nanoneko-ctl install
 ```
 
@@ -51,6 +58,13 @@ pnpm add -g @nanocell/agy-nanoneko@latest
 nanoneko-ctl install
 ```
 
+或使用 **Vite+**（`vp`）：
+
+```bash
+vp update -g @nanocell/agy-nanoneko
+nanoneko-ctl install
+```
+
 ### 卸载
 
 先执行 `nanoneko-ctl uninstall`（会自动根据 **Handoff Ledger** 恢复之前接管的 Antigravity MCP 服务器并移除插件），再卸载全局包。
@@ -67,6 +81,13 @@ npm uninstall -g @nanocell/agy-nanoneko
 ```bash
 nanoneko-ctl uninstall
 pnpm remove -g @nanocell/agy-nanoneko
+```
+
+通过 **Vite+**（`vp`）安装时：
+
+```bash
+nanoneko-ctl uninstall
+vp uninstall -g @nanocell/agy-nanoneko
 ```
 
 如果是通过 GitHub Releases 离线包或源码安装的（没有全局 CLI），且没有使用过 **MCP Handoff**，直接用 Antigravity CLI 卸载即可：

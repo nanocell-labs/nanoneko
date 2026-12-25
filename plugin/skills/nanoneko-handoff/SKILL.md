@@ -71,6 +71,13 @@ nanoneko-ctl uninstall
 pnpm remove -g @nanocell/agy-nanoneko
 ```
 
+Or with Vite+ (`vp`):
+
+```bash
+nanoneko-ctl uninstall
+vp uninstall -g @nanocell/agy-nanoneko
+```
+
 When uninstalling without the global CLI (archive or source install), run `mcp restore` with the bundled script as a separate step before `agy plugin uninstall nanoneko` so the plugin directory is not locked while being removed.
 
 On macOS / Linux:

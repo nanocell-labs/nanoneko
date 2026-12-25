@@ -8,7 +8,7 @@ English | [简体中文](./README.zh-CN.md)
 
 ## Installation & Quickstart
 
-### Recommended: Install via npm or pnpm
+### Recommended: Install via npm, pnpm, or Vite+
 
 Install `@nanocell/agy-nanoneko` globally so your package manager tracks versions, upgrades, and removal cleanly (keeping `nanoneko-ctl` — also aliased as `nanoneko` — on `PATH`), then stage the current-platform `@nanocell/*` runtime dependencies into Antigravity (syncs across App & CLI).
 
@@ -23,6 +23,13 @@ Or using **pnpm**:
 
 ```bash
 pnpm add -g @nanocell/agy-nanoneko
+nanoneko-ctl install
+```
+
+Or using **Vite+** (`vp`):
+
+```bash
+vp install -g @nanocell/agy-nanoneko
 nanoneko-ctl install
 ```
 
@@ -51,6 +58,13 @@ pnpm add -g @nanocell/agy-nanoneko@latest
 nanoneko-ctl install
 ```
 
+Or using **Vite+** (`vp`):
+
+```bash
+vp update -g @nanocell/agy-nanoneko
+nanoneko-ctl install
+```
+
 ### Uninstall
 
 Restore any handed-off Antigravity MCP servers recorded in the **Handoff Ledger**, remove the plugin from Antigravity, and uninstall the global package.
@@ -67,6 +81,13 @@ If installed via **pnpm**:
 ```bash
 nanoneko-ctl uninstall
 pnpm remove -g @nanocell/agy-nanoneko
+```
+
+If installed via **Vite+** (`vp`):
+
+```bash
+nanoneko-ctl uninstall
+vp uninstall -g @nanocell/agy-nanoneko
 ```
 
 If installed from a GitHub Release archive or from source (without the global CLI) and no MCP servers were adopted via **MCP Handoff**, uninstall directly via Antigravity CLI:

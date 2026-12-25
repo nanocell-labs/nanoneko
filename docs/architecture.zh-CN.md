@@ -218,5 +218,5 @@ Antigravity 自动将插件 MCP 服务器命名为 `<plugin-name>_<server-key>`�
 - **干净源码仓**：Git 仅跟踪 TypeScript 源码、插件清单/规则/技能/代理、文档与测试，不提交 `node_modules/`、`.node` 或 `.wasm` 二进制。
 - **构建与校验**：`pnpm build` 编译并组装 `dist/plugin/`；本地与 CI 均通过 `agy plugin validate --strict ./dist/plugin` 校验。
 - **双分发路径**：
-  1. **npm / pnpm 全局包（`@nanocell/agy-nanoneko`）**：通过 `npm install -g @nanocell/agy-nanoneko`（或 `pnpm add -g @nanocell/agy-nanoneko`）全局安装，在 `PATH` 中提供 `nanoneko-ctl`（别名 `nanoneko`），方便查看版本、升级与卸载。`nanoneko-ctl install` 自动准备当前平台的 `@nanocell/*` 运行时依赖并调用 `agy plugin install`；`nanoneko-ctl uninstall` 先恢复全部 **MCP Handoff** 记录再卸载插件，随后使用 `npm uninstall -g` / `pnpm remove -g` 移除全局包。
+  1. **npm / pnpm / Vite+ 全局包（`@nanocell/agy-nanoneko`）**：通过 `npm install -g @nanocell/agy-nanoneko`、`pnpm add -g @nanocell/agy-nanoneko` 或 `vp install -g @nanocell/agy-nanoneko` 全局安装，在 `PATH` 中提供 `nanoneko-ctl`（别名 `nanoneko`），方便查看版本、升级与卸载。`nanoneko-ctl install` 自动准备当前平台的 `@nanocell/*` 运行时依赖并调用 `agy plugin install`；`nanoneko-ctl uninstall` 先恢复全部 **MCP Handoff** 记录再卸载插件，随后使用 `npm uninstall -g`、`pnpm remove -g` 或 `vp uninstall -g` 移除全局包。
   2. **离线发布包（GitHub Releases）**：GitHub Releases 提供各平台的离线 `.zip` 完整包（`darwin-arm64`、`linux-x64`、`win32-x64`）及 `SHA256SUMS.txt`；解压到 `nanoneko` 目录后运行 `agy plugin install ./nanoneko` 即可安装。
