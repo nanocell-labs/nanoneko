@@ -73,8 +73,6 @@ jobs:
         include:
           - os: ubuntu-latest
             platform: linux-x64
-          - os: ubuntu-24.04-arm
-            platform: linux-arm64
           - os: macos-latest
             platform: darwin-arm64
           - os: windows-latest
@@ -186,7 +184,6 @@ jobs:
             const expected = [
               "SHA256SUMS.txt",
               `nanoneko-${ver}-darwin-arm64.zip`,
-              `nanoneko-${ver}-linux-arm64.zip`,
               `nanoneko-${ver}-linux-x64.zip`,
               `nanoneko-${ver}-win32-x64.zip`,
             ].sort();

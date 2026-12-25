@@ -17,7 +17,7 @@ npx @nanocell/agy-nanoneko install
 
 ### 方式二：从 GitHub Releases 直接安装预打包插件
 
-前往 [GitHub Releases](https://github.com/nanocell-labs/nanoneko/releases) 下载对应平台的插件压缩包（`nanoneko-<version>-<platform>.zip`，提供 `linux-x64`、`linux-arm64`、`darwin-arm64`、`win32-x64`），直接安装：
+前往 [GitHub Releases](https://github.com/nanocell-labs/nanoneko/releases) 下载对应平台的插件压缩包（`nanoneko-<version>-<platform>.zip`，提供 `linux-x64`、`darwin-arm64`、`win32-x64`），直接安装：
 
 ```bash
 agy plugin install ./nanoneko-<version>-<platform>.zip

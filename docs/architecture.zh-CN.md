@@ -219,4 +219,4 @@ Antigravity 自动将插件 MCP 服务器命名为 `<plugin-name>_<server-key>`�
 - **构建与校验**：`pnpm build` 编译并组装 `dist/plugin/`；本地与 CI 均通过 `agy plugin validate --strict ./dist/plugin` 校验。
 - **双分发路径**：
   1. **npm 安装器（`@nanocell/agy-nanoneko`）**：`npx @nanocell/agy-nanoneko install` 自动解析当前平台 `@nanocell/native` 与 `@nanocell/toolbox` 依赖并调用 `agy plugin install`；`npx @nanocell/agy-nanoneko uninstall` 先恢复全部 **MCP Handoff** 记录再卸载插件。
-  2. **按平台 Release 压缩包**：GitHub Releases 发布自包含分平台 `.zip`（`darwin-arm64`、`darwin-x64`、`linux-x64`、`linux-arm64`、`win32-x64`），支持 `agy plugin install <release-zip-url>` 直接安装。
+  2. **按平台 Release 压缩包**：GitHub Releases 发布自包含分平台 `.zip`（`darwin-arm64`、`linux-x64`、`win32-x64`），支持 `agy plugin install <release-zip-url>` 直接安装。

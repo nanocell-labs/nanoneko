@@ -219,4 +219,4 @@ Because Antigravity provides no `PluginUninstall` hook, `nanoneko` stores its **
 - **Build & validation**: `pnpm build` compiles TypeScript and assembles `dist/plugin/`; CI and local verification run `agy plugin validate --strict ./dist/plugin`.
 - **Dual distribution**:
   1. **npm installer (`@nanocell/agy-nanoneko`)**: `npx @nanocell/agy-nanoneko install` resolves current-platform `@nanocell/native` + `@nanocell/toolbox` dependencies into the staged plugin payload and runs `agy plugin install`; `npx @nanocell/agy-nanoneko uninstall` restores any **MCP Handoff** entries before uninstalling.
-  2. **Platform Release archives**: GitHub Releases publish self-contained per-platform `.zip` bundles (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`) installable directly via `agy plugin install <release-zip-url>`.
+  2. **Platform Release archives**: GitHub Releases publish self-contained per-platform `.zip` bundles (`darwin-arm64`, `linux-x64`, `win32-x64`) installable directly via `agy plugin install <release-zip-url>`.

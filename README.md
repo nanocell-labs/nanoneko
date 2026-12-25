@@ -17,7 +17,7 @@ npx @nanocell/agy-nanoneko install
 
 ### Option 2: Install a Prebuilt Platform Archive from GitHub Releases
 
-Download the matching archive (`nanoneko-<version>-<platform>.zip`, available for `linux-x64`, `linux-arm64`, `darwin-arm64`, and `win32-x64`) from [GitHub Releases](https://github.com/nanocell-labs/nanoneko/releases) and install it directly:
+Download the matching archive (`nanoneko-<version>-<platform>.zip`, available for `linux-x64`, `darwin-arm64`, and `win32-x64`) from [GitHub Releases](https://github.com/nanocell-labs/nanoneko/releases) and install it directly:
 
 ```bash
 agy plugin install ./nanoneko-<version>-<platform>.zip
