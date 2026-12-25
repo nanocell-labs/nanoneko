@@ -266,4 +266,123 @@ describe('Single-Overlay Invariant and secret isolation', () => {
     expect(reMount.granted).toBe(true);
     expect(approvalPrompts).toBe(3);
   });
+
+  it('normalizes intra-workspace absolute symlinks on commit and never poisons auto-commit sessions on escaping symlinks', async () => {
+    const ws = makeTempDir('nanoneko-symlink-autocommit-');
+    fs.writeFileSync(path.join(ws, '.env'), 'SECRET=topsecret-env\n', 'utf8');
+    fs.mkdirSync(path.join(ws, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(ws, 'sub', 'nested.txt'), 'nested-ok\n', 'utf8');
+
+    const session = new SandboxSession({
+      sessionId: 'test-symlink-autocommit',
+      workspacePaths: [ws],
+      config: createDefaultConfig(),
+    });
+    sessions.push(session);
+
+    // 1. Legitimate intra-workspace absolute guest symlink via QuickJS node:fs commits cleanly
+    const jsAbs = await session.execPtc({
+      language: 'ts',
+      code: `
+        import nfs from 'node:fs';
+        nfs.writeFileSync('/home/agent/workspace/target.txt', 'abs-target-ok');
+        nfs.symlinkSync('/home/agent/workspace/target.txt', '/home/agent/workspace/abs-link.txt');
+        return nfs.readlinkSync('/home/agent/workspace/abs-link.txt');
+      `,
+    });
+    expect(jsAbs.exitCode, jsAbs.error ?? jsAbs.stderr).toBe(0);
+    expect(jsAbs.value).toBe('/home/agent/workspace/target.txt');
+    expect(fs.readFileSync(path.join(ws, 'target.txt'), 'utf8')).toBe('abs-target-ok');
+
+    // Cross-subdirectory absolute intra-workspace symlink via Bash commits cleanly too
+    const bashAbs = await session.execShell({
+      runtime: 'bash',
+      script:
+        'mkdir -p /home/agent/workspace/deep && ln -sf /home/agent/workspace/sub/nested.txt /home/agent/workspace/deep/link.txt && cat /home/agent/workspace/deep/link.txt',
+    });
+    expect(bashAbs.exitCode, bashAbs.stderr).toBe(0);
+    expect(bashAbs.stdout.trim()).toBe('nested-ok');
+
+    // 2. Intra-workspace absolute symlink to denied `.env`: secret blocked, session stays healthy
+    const secretAttack = await session.execShell({
+      runtime: 'bash',
+      script:
+        'ln -sf /home/agent/workspace/.env /home/agent/workspace/escape-env.txt && cat /home/agent/workspace/escape-env.txt',
+    });
+    expect(secretAttack.exitCode).not.toBe(0);
+    expect(secretAttack.stdout).not.toContain('topsecret-env');
+
+    const afterSecret = await session.execShell({
+      runtime: 'bash',
+      script: 'echo still-healthy-after-env-link',
+    });
+    expect(afterSecret.exitCode, afterSecret.stderr).toBe(0);
+    expect(afterSecret.stdout.trim()).toBe('still-healthy-after-env-link');
+
+    const secretReadViaJs = await session.execPtc({
+      language: 'ts',
+      code: `return fs.readFile('/home/agent/workspace/escape-env.txt');`,
+    });
+    expect(secretReadViaJs.exitCode).not.toBe(0);
+    expect(String(secretReadViaJs.value ?? '')).not.toContain('topsecret-env');
+
+    // 3. External escaping symlink exiting 0 fails auto-commit, rolls back, and never poisons next call
+    const evilZero = await session.execShell({
+      runtime: 'bash',
+      script: 'ln -sf /etc/passwd /home/agent/workspace/evil-zero.txt',
+    });
+    expect(evilZero.exitCode).toBe(1);
+    expect(evilZero.stderr).toContain('Auto-commit failed');
+    expect(evilZero.stderr).toContain('escapes lowerDir boundary');
+
+    const afterEvilZero = await session.execShell({
+      runtime: 'bash',
+      script: 'echo after-evil-zero-ok',
+    });
+    expect(afterEvilZero.exitCode, afterEvilZero.stderr).toBe(0);
+    expect(afterEvilZero.stdout.trim()).toBe('after-evil-zero-ok');
+
+    // 4. External escaping symlink followed by non-zero exit is pruned so next call is not poisoned
+    const evilNonZero = await session.execShell({
+      runtime: 'bash',
+      script: 'ln -sf /etc/passwd /home/agent/workspace/evil-fail.txt && false',
+    });
+    expect(evilNonZero.exitCode).not.toBe(0);
+
+    const afterEvilNonZero = await session.execShell({
+      runtime: 'bash',
+      script: 'echo after-evil-nonzero-ok',
+    });
+    expect(afterEvilNonZero.exitCode, afterEvilNonZero.stderr).toBe(0);
+    expect(afterEvilNonZero.stdout.trim()).toBe('after-evil-nonzero-ok');
+
+    // 5. Same rollback & non-poisoning guarantee for escaping symlink created from QuickJS PTC
+    const jsEvil = await session.execPtc({
+      language: 'ts',
+      code: `
+        import nfs from 'node:fs';
+        nfs.symlinkSync('/etc/passwd', '/home/agent/workspace/js-evil.txt');
+        return 'created';
+      `,
+    });
+    expect(jsEvil.exitCode).toBe(1);
+    expect(jsEvil.error).toContain('Auto-commit failed');
+
+    const afterJsEvil = await session.execPtc({
+      language: 'ts',
+      code: `return 'ptc-still-healthy';`,
+    });
+    expect(afterJsEvil.exitCode, afterJsEvil.error ?? afterJsEvil.stderr).toBe(0);
+    expect(afterJsEvil.value).toBe('ptc-still-healthy');
+
+    // 6. In staged-cow, escaping symlink still rejects explicit commitOverlay until discarded
+    session.setWorkspaceSyncMode('staged-cow');
+    const stagedEvil = await session.execShell({
+      runtime: 'bash',
+      script: 'ln -sf /etc/passwd /home/agent/workspace/staged-evil.txt',
+    });
+    expect(stagedEvil.exitCode).toBe(0);
+    expect(() => session.commitOverlay()).toThrow(/escapes lowerDir boundary/);
+    session.discardOverlay();
+  });
 });

@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
   MontyRuntime,
   NativeWasmEngine,
@@ -9,7 +10,9 @@ import {
   detectOsSandboxDriver,
   getSharedNativeEngine,
   isNativeVfsAdapter,
+  joinPath,
   loadOsSandboxRuntime,
+  normalizePath,
   resolveOsSandboxBackend,
   selectShellRuntime,
   type CommitResult,
@@ -26,6 +29,7 @@ import {
   AccessGrantStore,
   MountLayout,
   PathMapper,
+  isSubpathOrEqual,
   resolveExistingHostDir,
   type HostAccessDecision,
   type HostAccessRequest,
@@ -191,6 +195,32 @@ function truncateUtf8(text: string, maxBytes: number): { text: string; truncated
     text: `${buf.subarray(0, end).toString('utf8')}\n[truncated at ${maxBytes} bytes]`,
     truncated: true,
   };
+}
+
+const WINDOWS_ABS_OR_DRIVE_RE = /^[A-Za-z]:(?:[\\/]|$)/;
+
+/**
+ * Mirror `OverlayVfs::validate_commit_symlink_target` depth rules for relative targets
+ * so escaping symlinks (including `../workspace/...`) are detected identically.
+ */
+function doesRelativeSymlinkEscapeMount(relLinkPathInMount: string, rawTarget: string): boolean {
+  if (!rawTarget) return false;
+  if (WINDOWS_ABS_OR_DRIVE_RE.test(rawTarget) || rawTarget.startsWith('\\\\')) {
+    return true;
+  }
+  const normRel = normalizePath(relLinkPathInMount);
+  const parent = path.posix.dirname(normRel);
+  let depth = parent === '/' ? 0 : parent.slice(1).split('/').filter(Boolean).length;
+  for (const part of rawTarget.replace(/\\/g, '/').split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      depth -= 1;
+      if (depth < 0) return true;
+    } else {
+      depth += 1;
+    }
+  }
+  return false;
 }
 
 /**
@@ -558,6 +588,11 @@ export class SandboxSession {
       ...(params.env ?? {}),
     };
 
+    const autoSnap =
+      this.workspaceSync === 'auto-commit'
+        ? this.cell.snapshot('__nanoneko_auto_commit')
+        : null;
+
     const runOnce = async () => {
       if (language === 'py') {
         const monty = new MontyRuntime(this.cell.host, { nativeVfs });
@@ -591,45 +626,68 @@ export class SandboxSession {
       });
     };
 
-    let res = await runOnce();
-    let blockedDomains = extractBlockedDomains(`${res.error ?? ''}\n${res.stderr}`);
+    try {
+      let res = await runOnce();
+      let blockedDomains = extractBlockedDomains(`${res.error ?? ''}\n${res.stderr}`);
 
-    // In `ask` mode, if a domain was blocked and interactive approval is available, prompt once and retry
-    if (
-      res.exitCode !== 0 &&
-      this.network.getMode() === 'ask' &&
-      blockedDomains.length > 0 &&
-      this.onNetworkApproval
-    ) {
-      const approval = await this.ensureNetworkDomainsApproved(
-        blockedDomains,
-        `PTC script attempted outbound access to blocked domain(s): ${blockedDomains.join(', ')}`
-      );
-      if (approval.approved && approval.approvedDomains.length > 0) {
-        const refreshedNet = this.network.toNanocellPolicy();
-        Object.assign(netPolicy, refreshedNet);
-        res = await runOnce();
-        blockedDomains = extractBlockedDomains(`${res.error ?? ''}\n${res.stderr}`);
+      // In `ask` mode, if a domain was blocked and interactive approval is available, prompt once and retry
+      if (
+        res.exitCode !== 0 &&
+        this.network.getMode() === 'ask' &&
+        blockedDomains.length > 0 &&
+        this.onNetworkApproval
+      ) {
+        const approval = await this.ensureNetworkDomainsApproved(
+          blockedDomains,
+          `PTC script attempted outbound access to blocked domain(s): ${blockedDomains.join(', ')}`
+        );
+        if (approval.approved && approval.approvedDomains.length > 0) {
+          const refreshedNet = this.network.toNanocellPolicy();
+          Object.assign(netPolicy, refreshedNet);
+          res = await runOnce();
+          blockedDomains = extractBlockedDomains(`${res.error ?? ''}\n${res.stderr}`);
+        }
+      }
+
+      let syncCommit: CommitResult | undefined;
+      let exitCode = res.exitCode;
+      let error = res.error;
+      if (res.exitCode === 0) {
+        const syncOutcome = this.syncAutoCommitOrRollback(autoSnap?.id);
+        syncCommit = syncOutcome.commit;
+        if (syncOutcome.syncError) {
+          exitCode = 1;
+          error = error ? `${error}\n${syncOutcome.syncError}` : syncOutcome.syncError;
+        }
+      } else if (this.workspaceSync === 'auto-commit') {
+        this.pruneEscapingSymlinks();
+      }
+
+      const outTrunc = truncateUtf8(res.stdout, this.config.limits.maxOutputBytes);
+      const errTrunc = truncateUtf8(res.stderr, this.config.limits.maxOutputBytes);
+
+      return {
+        runtime: language,
+        exitCode,
+        stdout: outTrunc.text,
+        stderr: errTrunc.text,
+        ...(res.value !== undefined ? { value: res.value } : {}),
+        ...(error !== undefined ? { error } : {}),
+        stdoutTruncated: res.stdoutTruncated || outTrunc.truncated,
+        stderrTruncated: res.stderrTruncated || errTrunc.truncated,
+        durationMs: res.durationMs,
+        ...(syncCommit ? { syncCommit } : {}),
+        ...(blockedDomains.length > 0 ? { blockedDomains } : {}),
+      };
+    } finally {
+      if (autoSnap) {
+        try {
+          this.cell.deleteSnapshot(autoSnap.id);
+        } catch {
+          // ignore
+        }
       }
     }
-
-    const syncCommit = res.exitCode === 0 ? this.syncWritableMountsIfAuto() : undefined;
-    const outTrunc = truncateUtf8(res.stdout, this.config.limits.maxOutputBytes);
-    const errTrunc = truncateUtf8(res.stderr, this.config.limits.maxOutputBytes);
-
-    return {
-      runtime: language,
-      exitCode: res.exitCode,
-      stdout: outTrunc.text,
-      stderr: errTrunc.text,
-      ...(res.value !== undefined ? { value: res.value } : {}),
-      ...(res.error !== undefined ? { error: res.error } : {}),
-      stdoutTruncated: res.stdoutTruncated || outTrunc.truncated,
-      stderrTruncated: res.stderrTruncated || errTrunc.truncated,
-      durationMs: res.durationMs,
-      ...(syncCommit ? { syncCommit } : {}),
-      ...(blockedDomains.length > 0 ? { blockedDomains } : {}),
-    };
   }
 
   /**
@@ -675,104 +733,13 @@ export class SandboxSession {
     });
 
     const scopedView = this.syncLivePolicy();
-
-    if (selected === 'os') {
-      const osRes = await this.cell.os.exec(params.script, {
-        cwd,
-        env,
-        stdin: params.stdin,
-        timeoutMs,
-        signal: params.signal,
-        maxOutputBytes: this.config.limits.maxOutputBytes,
-        atomic: params.atomic,
-        rollbackOnNonZeroExit: params.rollbackOnNonZeroExit,
-      });
-      const syncCommit = osRes.exitCode === 0 ? this.syncWritableMountsIfAuto() : undefined;
-      const outTrunc = truncateUtf8(osRes.stdout, this.config.limits.maxOutputBytes);
-      const errTrunc = truncateUtf8(osRes.stderr, this.config.limits.maxOutputBytes);
-      return {
-        runtime: 'os',
-        exitCode: osRes.exitCode,
-        stdout: outTrunc.text,
-        stderr: errTrunc.text,
-        stdoutTruncated: Boolean(osRes.stdoutTruncated) || outTrunc.truncated,
-        stderrTruncated: Boolean(osRes.stderrTruncated) || errTrunc.truncated,
-        durationMs: osRes.durationMs,
-        ...(syncCommit ? { syncCommit } : {}),
-      };
-    }
-
-    let netPolicy = this.network.toNanocellPolicy();
-
-    const preSnap =
-      requested === 'auto' && osAllowed ? this.cell.snapshot('__nanoneko_auto_os') : null;
-
-    const runBashOnce = async () => {
-      if (isNativeVfsAdapter(scopedView.vfs)) {
-        const res = await this.nativeEngine.execBash(scopedView.vfs, params.script, {
-          cwd,
-          env,
-          stdin: params.stdin,
-          timeoutMs,
-          signal: params.signal,
-          maxOutputBytes: this.config.limits.maxOutputBytes,
-          memoryLimitBytes: this.config.limits.perToolMemoryBytes,
-          atomic: params.atomic,
-          rollbackOnNonZeroExit: params.rollbackOnNonZeroExit,
-          allowNetwork: netPolicy.allowNetwork,
-          networkPolicyJson: JSON.stringify(netPolicy),
-          commandBus: this.cell.commandBus,
-          ptcBus: this.cell.ptcBus,
-          ptcToolsDisplayDir: this.cell.ptcToolsDir,
-        });
-        return {
-          exitCode: res.exitCode,
-          stdout: res.stdout,
-          stderr: res.stderr,
-          stdoutTruncated: res.stdoutTruncated,
-          stderrTruncated: res.stderrTruncated,
-          durationMs: res.stats.durationMs,
-          escalationHint: res.escalationHint,
-        };
-      }
-      const res = await scopedView.exec(params.script, {
-        cwd,
-        env,
-        stdin: params.stdin,
-        timeoutMs,
-        signal: params.signal,
-        maxOutputBytes: this.config.limits.maxOutputBytes,
-        atomic: params.atomic,
-        rollbackOnNonZeroExit: params.rollbackOnNonZeroExit,
-        allowNetwork: netPolicy.allowNetwork,
-      });
-      return {
-        exitCode: res.exitCode,
-        stdout: res.stdout,
-        stderr: res.stderr,
-        stdoutTruncated: Boolean(res.stdoutTruncated),
-        stderrTruncated: Boolean(res.stderrTruncated),
-        durationMs: res.durationMs,
-        escalationHint: res.escalationHint,
-      };
-    };
+    const autoSnap =
+      this.workspaceSync === 'auto-commit'
+        ? this.cell.snapshot('__nanoneko_auto_commit')
+        : null;
 
     try {
-      let bashRes = await runBashOnce();
-
-      const shouldEscalate =
-        requested === 'auto' &&
-        osAllowed &&
-        (bashRes.escalationHint === 'command-not-found' ||
-          bashRes.escalationHint === 'interpreter-unsupported' ||
-          bashRes.escalationHint === 'tool-unsupported' ||
-          (bashRes.exitCode === 127 && /command not found/i.test(bashRes.stderr)));
-
-      if (shouldEscalate) {
-        if (preSnap) {
-          this.cell.rollback(preSnap.id);
-        }
-        this.syncLivePolicy();
+      if (selected === 'os') {
         const osRes = await this.cell.os.exec(params.script, {
           cwd,
           env,
@@ -783,13 +750,24 @@ export class SandboxSession {
           atomic: params.atomic,
           rollbackOnNonZeroExit: params.rollbackOnNonZeroExit,
         });
-        const syncCommit = osRes.exitCode === 0 ? this.syncWritableMountsIfAuto() : undefined;
+        let syncCommit: CommitResult | undefined;
+        let exitCode = osRes.exitCode;
+        let stderr = osRes.stderr;
+        if (osRes.exitCode === 0) {
+          const syncOutcome = this.syncAutoCommitOrRollback(autoSnap?.id);
+          syncCommit = syncOutcome.commit;
+          if (syncOutcome.syncError) {
+            exitCode = 1;
+            stderr = stderr ? `${stderr.trimEnd()}\n${syncOutcome.syncError}\n` : `${syncOutcome.syncError}\n`;
+          }
+        } else if (this.workspaceSync === 'auto-commit') {
+          this.pruneEscapingSymlinks();
+        }
         const outTrunc = truncateUtf8(osRes.stdout, this.config.limits.maxOutputBytes);
-        const errTrunc = truncateUtf8(osRes.stderr, this.config.limits.maxOutputBytes);
+        const errTrunc = truncateUtf8(stderr, this.config.limits.maxOutputBytes);
         return {
           runtime: 'os',
-          escalatedFrom: 'bash',
-          exitCode: osRes.exitCode,
+          exitCode,
           stdout: outTrunc.text,
           stderr: errTrunc.text,
           stdoutTruncated: Boolean(osRes.stdoutTruncated) || outTrunc.truncated,
@@ -799,43 +777,177 @@ export class SandboxSession {
         };
       }
 
-      let blockedDomains = extractBlockedDomains(bashRes.stderr);
-      if (
-        bashRes.exitCode !== 0 &&
-        this.network.getMode() === 'ask' &&
-        blockedDomains.length > 0 &&
-        this.onNetworkApproval
-      ) {
-        const approval = await this.ensureNetworkDomainsApproved(
-          blockedDomains,
-          `Shell script attempted outbound access to blocked domain(s): ${blockedDomains.join(', ')}`
-        );
-        if (approval.approved && approval.approvedDomains.length > 0) {
-          netPolicy = this.network.toNanocellPolicy();
-          bashRes = await runBashOnce();
-          blockedDomains = extractBlockedDomains(bashRes.stderr);
+      let netPolicy = this.network.toNanocellPolicy();
+
+      const preSnap =
+        requested === 'auto' && osAllowed ? this.cell.snapshot('__nanoneko_auto_os') : null;
+
+      const runBashOnce = async () => {
+        if (isNativeVfsAdapter(scopedView.vfs)) {
+          const res = await this.nativeEngine.execBash(scopedView.vfs, params.script, {
+            cwd,
+            env,
+            stdin: params.stdin,
+            timeoutMs,
+            signal: params.signal,
+            maxOutputBytes: this.config.limits.maxOutputBytes,
+            memoryLimitBytes: this.config.limits.perToolMemoryBytes,
+            atomic: params.atomic,
+            rollbackOnNonZeroExit: params.rollbackOnNonZeroExit,
+            allowNetwork: netPolicy.allowNetwork,
+            networkPolicyJson: JSON.stringify(netPolicy),
+            commandBus: this.cell.commandBus,
+            ptcBus: this.cell.ptcBus,
+            ptcToolsDisplayDir: this.cell.ptcToolsDir,
+          });
+          return {
+            exitCode: res.exitCode,
+            stdout: res.stdout,
+            stderr: res.stderr,
+            stdoutTruncated: res.stdoutTruncated,
+            stderrTruncated: res.stderrTruncated,
+            durationMs: res.stats.durationMs,
+            escalationHint: res.escalationHint,
+          };
+        }
+        const res = await scopedView.exec(params.script, {
+          cwd,
+          env,
+          stdin: params.stdin,
+          timeoutMs,
+          signal: params.signal,
+          maxOutputBytes: this.config.limits.maxOutputBytes,
+          atomic: params.atomic,
+          rollbackOnNonZeroExit: params.rollbackOnNonZeroExit,
+          allowNetwork: netPolicy.allowNetwork,
+        });
+        return {
+          exitCode: res.exitCode,
+          stdout: res.stdout,
+          stderr: res.stderr,
+          stdoutTruncated: Boolean(res.stdoutTruncated),
+          stderrTruncated: Boolean(res.stderrTruncated),
+          durationMs: res.durationMs,
+          escalationHint: res.escalationHint,
+        };
+      };
+
+      try {
+        let bashRes = await runBashOnce();
+
+        const shouldEscalate =
+          requested === 'auto' &&
+          osAllowed &&
+          (bashRes.escalationHint === 'command-not-found' ||
+            bashRes.escalationHint === 'interpreter-unsupported' ||
+            bashRes.escalationHint === 'tool-unsupported' ||
+            (bashRes.exitCode === 127 && /command not found/i.test(bashRes.stderr)));
+
+        if (shouldEscalate) {
+          if (preSnap) {
+            this.cell.rollback(preSnap.id);
+          }
+          this.syncLivePolicy();
+          const osRes = await this.cell.os.exec(params.script, {
+            cwd,
+            env,
+            stdin: params.stdin,
+            timeoutMs,
+            signal: params.signal,
+            maxOutputBytes: this.config.limits.maxOutputBytes,
+            atomic: params.atomic,
+            rollbackOnNonZeroExit: params.rollbackOnNonZeroExit,
+          });
+          let syncCommit: CommitResult | undefined;
+          let exitCode = osRes.exitCode;
+          let stderr = osRes.stderr;
+          if (osRes.exitCode === 0) {
+            const syncOutcome = this.syncAutoCommitOrRollback(autoSnap?.id);
+            syncCommit = syncOutcome.commit;
+            if (syncOutcome.syncError) {
+              exitCode = 1;
+              stderr = stderr
+                ? `${stderr.trimEnd()}\n${syncOutcome.syncError}\n`
+                : `${syncOutcome.syncError}\n`;
+            }
+          } else if (this.workspaceSync === 'auto-commit') {
+            this.pruneEscapingSymlinks();
+          }
+          const outTrunc = truncateUtf8(osRes.stdout, this.config.limits.maxOutputBytes);
+          const errTrunc = truncateUtf8(stderr, this.config.limits.maxOutputBytes);
+          return {
+            runtime: 'os',
+            escalatedFrom: 'bash',
+            exitCode,
+            stdout: outTrunc.text,
+            stderr: errTrunc.text,
+            stdoutTruncated: Boolean(osRes.stdoutTruncated) || outTrunc.truncated,
+            stderrTruncated: Boolean(osRes.stderrTruncated) || errTrunc.truncated,
+            durationMs: osRes.durationMs,
+            ...(syncCommit ? { syncCommit } : {}),
+          };
+        }
+
+        let blockedDomains = extractBlockedDomains(bashRes.stderr);
+        if (
+          bashRes.exitCode !== 0 &&
+          this.network.getMode() === 'ask' &&
+          blockedDomains.length > 0 &&
+          this.onNetworkApproval
+        ) {
+          const approval = await this.ensureNetworkDomainsApproved(
+            blockedDomains,
+            `Shell script attempted outbound access to blocked domain(s): ${blockedDomains.join(', ')}`
+          );
+          if (approval.approved && approval.approvedDomains.length > 0) {
+            netPolicy = this.network.toNanocellPolicy();
+            bashRes = await runBashOnce();
+            blockedDomains = extractBlockedDomains(bashRes.stderr);
+          }
+        }
+
+        let syncCommit: CommitResult | undefined;
+        let exitCode = bashRes.exitCode;
+        let stderr = bashRes.stderr;
+        if (bashRes.exitCode === 0) {
+          const syncOutcome = this.syncAutoCommitOrRollback(autoSnap?.id);
+          syncCommit = syncOutcome.commit;
+          if (syncOutcome.syncError) {
+            exitCode = 1;
+            stderr = stderr
+              ? `${stderr.trimEnd()}\n${syncOutcome.syncError}\n`
+              : `${syncOutcome.syncError}\n`;
+          }
+        } else if (this.workspaceSync === 'auto-commit') {
+          this.pruneEscapingSymlinks();
+        }
+        const outTrunc = truncateUtf8(bashRes.stdout, this.config.limits.maxOutputBytes);
+        const errTrunc = truncateUtf8(stderr, this.config.limits.maxOutputBytes);
+
+        return {
+          runtime: 'bash',
+          exitCode,
+          stdout: outTrunc.text,
+          stderr: errTrunc.text,
+          stdoutTruncated: bashRes.stdoutTruncated || outTrunc.truncated,
+          stderrTruncated: bashRes.stderrTruncated || errTrunc.truncated,
+          durationMs: bashRes.durationMs,
+          ...(syncCommit ? { syncCommit } : {}),
+          ...(blockedDomains.length > 0 ? { blockedDomains } : {}),
+        };
+      } finally {
+        if (preSnap) {
+          try {
+            this.cell.deleteSnapshot(preSnap.id);
+          } catch {
+            // ignore
+          }
         }
       }
-
-      const syncCommit = bashRes.exitCode === 0 ? this.syncWritableMountsIfAuto() : undefined;
-      const outTrunc = truncateUtf8(bashRes.stdout, this.config.limits.maxOutputBytes);
-      const errTrunc = truncateUtf8(bashRes.stderr, this.config.limits.maxOutputBytes);
-
-      return {
-        runtime: 'bash',
-        exitCode: bashRes.exitCode,
-        stdout: outTrunc.text,
-        stderr: errTrunc.text,
-        stdoutTruncated: bashRes.stdoutTruncated || outTrunc.truncated,
-        stderrTruncated: bashRes.stderrTruncated || errTrunc.truncated,
-        durationMs: bashRes.durationMs,
-        ...(syncCommit ? { syncCommit } : {}),
-        ...(blockedDomains.length > 0 ? { blockedDomains } : {}),
-      };
     } finally {
-      if (preSnap) {
+      if (autoSnap) {
         try {
-          this.cell.deleteSnapshot(preSnap.id);
+          this.cell.deleteSnapshot(autoSnap.id);
         } catch {
           // ignore
         }
@@ -891,6 +1003,7 @@ export class SandboxSession {
     for (const gp of targets) {
       const diffs = this.cell.diffFromHost(gp);
       if (diffs.length === 0) continue;
+      this.normalizeIntraMountSymlinks(gp, diffs);
       const res = this.cell.commitToHost({ guestPath: gp });
       added += res.added;
       modified += res.modified;
@@ -916,6 +1029,150 @@ export class SandboxSession {
   syncWritableMountsIfAuto(): CommitResult | undefined {
     if (this.disposed || this.workspaceSync !== 'auto-commit') return undefined;
     return this.commitOverlay();
+  }
+
+  /**
+   * Commit dirty CoW overlays in `auto-commit` mode, rolling back to `preExecSnapshotId`
+   * (and pruning any leftover uncommittable escaping symlinks) if `commitToHost` fails so
+   * a single rejected write can never permanently poison subsequent Session commands.
+   */
+  private syncAutoCommitOrRollback(preExecSnapshotId?: string): {
+    commit?: CommitResult;
+    syncError?: string;
+  } {
+    if (this.disposed || this.workspaceSync !== 'auto-commit') return {};
+    try {
+      return { commit: this.commitOverlay() };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (preExecSnapshotId) {
+        try {
+          this.cell.rollback(preExecSnapshotId);
+        } catch {
+          // Proceed with escaping-symlink cleanup below even if snapshot rollback fails.
+        }
+      }
+      const pruned = this.pruneEscapingSymlinks();
+      const suffix =
+        pruned.length > 0
+          ? ` (overlay rolled back and pruned uncommittable symlink(s): ${pruned.join(', ')})`
+          : preExecSnapshotId
+            ? ' (overlay rolled back to keep session healthy)'
+            : '';
+      return {
+        syncError: `Auto-commit failed: ${message}${suffix}`,
+      };
+    }
+  }
+
+  /**
+   * Rewrite intra-mount absolute guest symlinks (for example `/home/agent/workspace/a.txt`
+   * or a mirror alias pointing inside the same CoW mount) into portable relative targets
+   * before `commitToHost`, because `OverlayVfs::validate_commit_symlink_target` rejects
+   * absolute guest paths that do not match the host `lowerDir` prefix.
+   */
+  private normalizeIntraMountSymlinks(mountGuestPath: string, diffs: readonly DiffEntry[]): void {
+    const mountEntry = this.layout.getByGuestPath(mountGuestPath);
+    if (!mountEntry) return;
+
+    const prefixes = Array.from(
+      new Set(
+        [mountEntry.canonicalGuestPath, ...mountEntry.aliases, ...mountEntry.mountAliases].map(
+          (p) => normalizePath(p)
+        )
+      )
+    ).sort((a, b) => b.length - a.length);
+
+    for (const diff of diffs) {
+      if (diff.kind === 'deleted') continue;
+      const fullGuestPath = joinPath(mountGuestPath, diff.path);
+      let st;
+      try {
+        st = this.cell.vfs.lstat(fullGuestPath);
+      } catch {
+        continue;
+      }
+      if (st.type !== 'symlink') continue;
+
+      let rawTarget: string;
+      try {
+        rawTarget = this.cell.vfs.readlink(fullGuestPath);
+      } catch {
+        continue;
+      }
+      if (!rawTarget.startsWith('/')) continue;
+
+      const normTarget = normalizePath(rawTarget);
+      const matchedPrefix = prefixes.find((p) => isSubpathOrEqual(normTarget, p));
+      if (!matchedPrefix) continue;
+
+      const relInsideMount =
+        normTarget === matchedPrefix ? '' : normTarget.slice(matchedPrefix.length + 1);
+      const canonicalTarget = relInsideMount
+        ? joinPath(mountGuestPath, relInsideMount)
+        : mountGuestPath;
+      if (!isSubpathOrEqual(canonicalTarget, mountGuestPath)) continue;
+
+      const parentDir = path.posix.dirname(fullGuestPath);
+      const relTarget = path.posix.relative(parentDir, canonicalTarget) || '.';
+      if (doesRelativeSymlinkEscapeMount(diff.path, relTarget)) continue;
+
+      this.cell.vfs.rm(fullGuestPath);
+      this.cell.vfs.symlink(relTarget, fullGuestPath);
+    }
+  }
+
+  /**
+   * Remove symlinks in CoW overlays whose target escapes the mount's `lowerDir` boundary
+   * so they cannot survive a failed command and poison future `auto-commit` operations.
+   */
+  private pruneEscapingSymlinks(): string[] {
+    const removed: string[] = [];
+    const cowMounts = this.mounts
+      .listHostMounts()
+      .filter((e) => e.mountMode === 'cow')
+      .map((e) => e.canonicalGuestPath);
+
+    for (const gp of cowMounts) {
+      let diffs: DiffEntry[];
+      try {
+        diffs = this.cell.diffFromHost(gp);
+      } catch {
+        continue;
+      }
+      if (diffs.length === 0) continue;
+      this.normalizeIntraMountSymlinks(gp, diffs);
+
+      for (const diff of diffs) {
+        if (diff.kind === 'deleted') continue;
+        const fullGuestPath = joinPath(gp, diff.path);
+        let st;
+        try {
+          st = this.cell.vfs.lstat(fullGuestPath);
+        } catch {
+          continue;
+        }
+        if (st.type !== 'symlink') continue;
+
+        let rawTarget: string;
+        try {
+          rawTarget = this.cell.vfs.readlink(fullGuestPath);
+        } catch {
+          continue;
+        }
+        const escapes =
+          rawTarget.startsWith('/') || doesRelativeSymlinkEscapeMount(diff.path, rawTarget);
+        if (!escapes) continue;
+
+        try {
+          this.cell.vfs.rm(fullGuestPath);
+          removed.push(fullGuestPath);
+        } catch {
+          // best-effort cleanup
+        }
+      }
+    }
+    return removed;
   }
 
   info(): SessionInfoSnapshot {
