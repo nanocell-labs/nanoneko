@@ -112,15 +112,36 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
       serverStderr += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
     });
 
+    let childExit = 'running';
+    const origStart = transport.start.bind(transport);
+    transport.start = async () => {
+      await origStart();
+      const child = (
+        transport as unknown as {
+          _process?: {
+            once(
+              event: string,
+              listener: (code: number | null, signal: NodeJS.Signals | null) => void
+            ): void;
+          };
+        }
+      )._process;
+      child?.once('exit', (code, signal) => {
+        childExit = `code=${code ?? 'null'},signal=${signal ?? 'null'}`;
+      });
+    };
+
     const client = new Client(
       { name: 'nanoneko-test-client', version: '1.0.0' },
       { capabilities: {} }
     );
     clients.push(client);
+    let step = 'connect';
     try {
       await client.connect(transport);
 
       // 1. Verify exact 6 tools & eager _meta annotations
+      step = 'listTools';
       const listed = await client.listTools();
       const names = listed.tools.map((t) => t.name);
       expect(names).toEqual(['ptc', 'exec', 'ptc_discover', 'snapshot', 'mount', 'session']);
@@ -131,6 +152,7 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
       expect(alwaysLoad).toEqual(['ptc', 'exec']);
 
       // 2. Discover federated MCP server via ptc_discover
+      step = 'ptc_discover';
       const disc = await client.callTool({
         name: 'ptc_discover',
         arguments: { action: 'search', query: 'echo', workspace: ws, sessionId: 'e2e-1' },
@@ -139,6 +161,7 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
       expect(JSON.stringify(disc.content)).toContain('mock_echo.echo');
 
       // 3. Call federated MCP tool from TypeScript PTC (QuickJS) and read/write workspace VFS
+      step = 'ptc_ts';
       const tsRes = await client.callTool({
         name: 'ptc',
         arguments: {
@@ -165,6 +188,7 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
       expect(fs.readFileSync(path.join(ws, 'ts-out.txt'), 'utf8').trim()).toBe('HELLO-TS-123');
 
       // 4. Call the same federated MCP tool from Python 3 PTC (Monty)
+      step = 'ptc_py';
       const pyRes = await client.callTool({
         name: 'ptc',
         arguments: {
@@ -182,6 +206,7 @@ res['data']['echoed']
       expect(JSON.stringify(pyRes.content)).toContain('HELLO-PY');
 
       // 5. Run WASI 0.3 Bash pipeline (`jq` + `sort`) via `exec`
+      step = 'exec_bash_pipeline';
       const shRes = await client.callTool({
         name: 'exec',
         arguments: {
@@ -195,10 +220,12 @@ res['data']['echoed']
       expect(JSON.stringify(shRes.content)).toContain('1,2,3,');
 
       // 6. Switch to staged-cow, snapshot, edit, diff, rollback
+      step = 'session_set_sync_mode';
       await client.callTool({
         name: 'session',
         arguments: { action: 'set_sync_mode', syncMode: 'staged-cow', sessionId: 'e2e-1' },
       });
+      step = 'snapshot_create';
       const snapRes = await client.callTool({
         name: 'snapshot',
         arguments: { action: 'create', label: 'clean-state', sessionId: 'e2e-1' },
@@ -207,6 +234,7 @@ res['data']['echoed']
         snapRes.structuredContent as { snapshot: { id: string } }
       ).snapshot.id;
 
+      step = 'exec_bash_staged';
       await client.callTool({
         name: 'exec',
         arguments: {
@@ -217,12 +245,14 @@ res['data']['echoed']
       });
       expect(fs.existsSync(path.join(ws, 'staged-only.txt'))).toBe(false);
 
+      step = 'snapshot_diff';
       const diffRes = await client.callTool({
         name: 'snapshot',
         arguments: { action: 'diff', sessionId: 'e2e-1' },
       });
       expect(JSON.stringify(diffRes.content)).toContain('staged-only.txt');
 
+      step = 'snapshot_rollback';
       await client.callTool({
         name: 'snapshot',
         arguments: { action: 'rollback', snapshotId: snapId, sessionId: 'e2e-1' },
@@ -233,11 +263,16 @@ res['data']['echoed']
       });
       expect(JSON.stringify(diffAfterRollback.content)).toContain('No staged Copy-on-Write changes');
     } catch (err) {
-      if (serverStderr.trim()) {
-        const msg = err instanceof Error ? err.message : String(err);
-        throw new Error(`${msg}\n--- mcp-server stderr ---\n${serverStderr.trim()}`);
+      if (childExit === 'running') {
+        await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      throw err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const trimmedStderr = serverStderr.trim();
+      const stderrHead = trimmedStderr ? trimmedStderr.replace(/\s+/g, ' ').slice(0, 240) : '<empty>';
+      throw new Error(
+        `${msg} [step=${step}, child=${childExit}, stderr=${stderrHead}]` +
+          (trimmedStderr ? `\n--- mcp-server stderr ---\n${trimmedStderr}` : '')
+      );
     }
   });
 

@@ -108,6 +108,178 @@ jobs:
           pnpm build
           pnpm test
 
+      - name: Diagnose linux-arm64 Wasmtime/execBash failure
+        if: ${{ failure() && matrix.platform == 'linux-arm64' }}
+        shell: bash
+        run: |
+          echo "=== host info ==="
+          uname -a
+          lscpu | grep -E "Model name|Architecture|CPU\(s\)|Flags" || true
+          free -h || true
+          ulimit -a || true
+          ls -la ~/.cache/nanocell/aot 2>/dev/null || echo "no aot cache dir"
+          echo "=== isolated execBash probe matrix ==="
+          node --input-type=module -e '
+            import { spawnSync } from "node:child_process";
+            import * as fs from "node:fs";
+            import * as os from "node:os";
+            import * as path from "node:path";
+
+            const cases = [
+              {
+                name: "bare_noPool_noAot",
+                code: `
+                  import { NativeWasmEngine, NativeVfsAdapter } from "@nanocell/core";
+                  const eng = new NativeWasmEngine({ poolingAllocator: false, aotCache: false });
+                  const vfs = NativeVfsAdapter.sqlite();
+                  vfs.mkdir("/work", { recursive: true });
+                  const res = await eng.execBash(vfs, "printf ok > /work/a.txt && cat /work/a.txt", { cwd: "/work", timeoutMs: 15000 });
+                  console.log("exit=" + res.exitCode + " out=" + JSON.stringify(res.stdout));
+                `,
+              },
+              {
+                name: "bare_pool_noAot",
+                code: `
+                  import { NativeWasmEngine, NativeVfsAdapter } from "@nanocell/core";
+                  const eng = new NativeWasmEngine({ poolingAllocator: true, aotCache: false });
+                  const vfs = NativeVfsAdapter.sqlite();
+                  vfs.mkdir("/work", { recursive: true });
+                  const res = await eng.execBash(vfs, "printf ok > /work/a.txt && cat /work/a.txt", { cwd: "/work", timeoutMs: 15000 });
+                  console.log("exit=" + res.exitCode + " out=" + JSON.stringify(res.stdout));
+                `,
+              },
+              {
+                name: "bare_noPool_aot",
+                code: `
+                  import * as fs from "node:fs"; import * as os from "node:os"; import * as path from "node:path";
+                  import { NativeWasmEngine, NativeVfsAdapter } from "@nanocell/core";
+                  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aot-np-"));
+                  const eng = new NativeWasmEngine({ poolingAllocator: false, aotCache: true, aotCacheDir: dir });
+                  const vfs = NativeVfsAdapter.sqlite();
+                  vfs.mkdir("/work", { recursive: true });
+                  const res = await eng.execBash(vfs, "printf ok > /work/a.txt && cat /work/a.txt", { cwd: "/work", timeoutMs: 15000 });
+                  console.log("exit=" + res.exitCode + " out=" + JSON.stringify(res.stdout));
+                `,
+              },
+              {
+                name: "bare_pool_aot_jqPipe",
+                code: `
+                  import * as fs from "node:fs"; import * as os from "node:os"; import * as path from "node:path";
+                  import { NativeWasmEngine, NativeVfsAdapter } from "@nanocell/core";
+                  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aot-p-"));
+                  const eng = new NativeWasmEngine({ poolingAllocator: true, aotCache: true, aotCacheDir: dir });
+                  const vfs = NativeVfsAdapter.sqlite();
+                  vfs.mkdir("/work", { recursive: true });
+                  vfs.writeFile("/work/items.json", JSON.stringify({ items: [3, 1, 2] }));
+                  const res = await eng.execBash(vfs, "jq -r \x27.items[]\x27 /work/items.json | sort -n | tr \x27\\\\n\x27 \x27,\x27", { cwd: "/work", timeoutMs: 15000 });
+                  console.log("exit=" + res.exitCode + " out=" + JSON.stringify(res.stdout));
+                `,
+              },
+              {
+                name: "session_default_ancestorMount",
+                code: `
+                  import * as fs from "node:fs"; import * as os from "node:os"; import * as path from "node:path";
+                  import { createDefaultConfig } from "./dist/config/loader.js";
+                  import { SandboxSession } from "./dist/session/sandbox-session.js";
+                  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "probe-anc-"));
+                  const ws = path.join(parent, "apps", "web");
+                  fs.mkdirSync(ws, { recursive: true });
+                  fs.writeFileSync(path.join(ws, "data.txt"), "v1\\n");
+                  const s = new SandboxSession({ sessionId: "p1", workspacePaths: [ws], config: { ...createDefaultConfig(), workspaceSync: "staged-cow" } });
+                  console.log("created osAvail=" + s.cell.osAvailable);
+                  const m = s.mounts.mountHostDirectory(parent, "cow");
+                  console.log("mounted shadow=" + JSON.stringify(m.shadowAliasesAttached));
+                  const r = await s.execShell({ script: "printf \\"from-ws\\\\n\\" > ~/workspace/data.txt && cat ~/workspace/data.txt", runtime: "bash", timeoutMs: 15000 });
+                  console.log("exec exit=" + r.exitCode + " out=" + JSON.stringify(r.stdout));
+                  await s.dispose();
+                  fs.rmSync(parent, { recursive: true, force: true });
+                `,
+              },
+              {
+                name: "session_noPool_ancestorMount",
+                code: `
+                  import * as fs from "node:fs"; import * as os from "node:os"; import * as path from "node:path";
+                  import { configureSharedNativeEngine } from "@nanocell/core";
+                  import { createDefaultConfig } from "./dist/config/loader.js";
+                  import { SandboxSession } from "./dist/session/sandbox-session.js";
+                  configureSharedNativeEngine({ poolingAllocator: false });
+                  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "probe-anc-np-"));
+                  const ws = path.join(parent, "apps", "web");
+                  fs.mkdirSync(ws, { recursive: true });
+                  fs.writeFileSync(path.join(ws, "data.txt"), "v1\\n");
+                  const s = new SandboxSession({ sessionId: "p2", workspacePaths: [ws], config: { ...createDefaultConfig(), workspaceSync: "staged-cow" } });
+                  console.log("created osAvail=" + s.cell.osAvailable);
+                  const m = s.mounts.mountHostDirectory(parent, "cow");
+                  const r = await s.execShell({ script: "printf \\"from-ws\\\\n\\" > ~/workspace/data.txt && cat ~/workspace/data.txt", runtime: "bash", timeoutMs: 15000 });
+                  console.log("exec exit=" + r.exitCode + " out=" + JSON.stringify(r.stdout));
+                  await s.dispose();
+                  fs.rmSync(parent, { recursive: true, force: true });
+                `,
+              },
+              {
+                name: "session_default_jqPipe_afterPtc",
+                code: `
+                  import * as fs from "node:fs"; import * as os from "node:os"; import * as path from "node:path";
+                  import { createDefaultConfig } from "./dist/config/loader.js";
+                  import { SandboxSession } from "./dist/session/sandbox-session.js";
+                  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "probe-jq-"));
+                  fs.writeFileSync(path.join(ws, "items.json"), JSON.stringify({ items: [3, 1, 2] }));
+                  const s = new SandboxSession({ sessionId: "p3", workspacePaths: [ws], config: createDefaultConfig() });
+                  const jsRes = await s.execPtc({ language: "ts", code: "return 1 + 2;" });
+                  console.log("ts exit=" + jsRes.exitCode);
+                  const pyRes = await s.execPtc({ language: "py", code: "1 + 2" });
+                  console.log("py exit=" + pyRes.exitCode);
+                  const shRes = await s.execShell({ runtime: "bash", script: "jq -r \x27.items[]\x27 ~/workspace/items.json | sort -n | tr \x27\\\\n\x27 \x27,\x27", timeoutMs: 15000 });
+                  console.log("bash exit=" + shRes.exitCode + " out=" + JSON.stringify(shRes.stdout));
+                  await s.dispose();
+                  fs.rmSync(ws, { recursive: true, force: true });
+                `,
+              },
+              {
+                name: "session_twoSequential_ancestorMount",
+                code: `
+                  import * as fs from "node:fs"; import * as os from "node:os"; import * as path from "node:path";
+                  import { createDefaultConfig } from "./dist/config/loader.js";
+                  import { SandboxSession } from "./dist/session/sandbox-session.js";
+                  const r1 = fs.mkdtempSync(path.join(os.tmpdir(), "probe-s1-"));
+                  const s1 = new SandboxSession({ sessionId: "p4a", workspacePaths: [r1], config: createDefaultConfig() });
+                  await s1.dispose();
+                  fs.rmSync(r1, { recursive: true, force: true });
+                  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "probe-s2-"));
+                  const ws = path.join(parent, "apps", "web");
+                  fs.mkdirSync(ws, { recursive: true });
+                  fs.writeFileSync(path.join(ws, "data.txt"), "v1\\n");
+                  const s2 = new SandboxSession({ sessionId: "p4b", workspacePaths: [ws], config: { ...createDefaultConfig(), workspaceSync: "staged-cow" } });
+                  s2.mounts.mountHostDirectory(parent, "cow");
+                  const r = await s2.execShell({ script: "printf \\"from-ws\\\\n\\" > ~/workspace/data.txt && cat ~/workspace/data.txt", runtime: "bash", timeoutMs: 15000 });
+                  console.log("exec exit=" + r.exitCode + " out=" + JSON.stringify(r.stdout));
+                  await s2.dispose();
+                  fs.rmSync(parent, { recursive: true, force: true });
+                `,
+              },
+            ];
+
+            for (const c of cases) {
+              const t0 = Date.now();
+              const r = spawnSync(process.execPath, ["--input-type=module", "-e", c.code], {
+                encoding: "utf8",
+                timeout: 25_000,
+              });
+              const ms = Date.now() - t0;
+              console.log(`[probe:${c.name}] ms=${ms} status=${r.status} signal=${r.signal} err=${r.error?.code ?? "none"}`);
+              if (r.stdout?.trim()) console.log("  stdout:", r.stdout.trim());
+              if (r.stderr?.trim()) console.log("  stderr:", r.stderr.trim().slice(0, 600));
+            }
+            const tV = Date.now();
+            const rv = spawnSync(process.execPath, ["./node_modules/vitest/vitest.mjs", "run", "test/mount-single-overlay.test.ts", "--pool=threads"], {
+              encoding: "utf8",
+              timeout: 25_000,
+            });
+            console.log(`[probe:vitest_threads_mount] ms=${Date.now() - tV} status=${rv.status} signal=${rv.signal} err=${rv.error?.code ?? "none"}`);
+            if (rv.stdout?.trim()) console.log("  stdout:", rv.stdout.trim().slice(-600));
+            if (rv.stderr?.trim()) console.log("  stderr:", rv.stderr.trim().slice(-600));
+          '
+
       - name: Package self-contained platform plugin ZIP
         shell: bash
         env:
