@@ -49,7 +49,7 @@ For canonical terminology, see [`GLOSSARY.md`](../GLOSSARY.md). For major archit
           |   Optional OS Sandbox     |
           | - Native: Seatbelt / bwrap|
           | - Wasm-Linux: unkernel    |
-          |   (Node 24+ JSPI)         |
+          |   (Node 24.20+ JSPI)      |
           +---------------------------+
 ```
 
@@ -84,7 +84,7 @@ dist/plugin/
 
 ## 3. Execution Runtime & Tech Stack
 
-`nanoneko` is built in TypeScript on Node.js (`>=22.18.0`, with Node.js `>=24.0.0` JSPI required only for optional `unkernel` Wasm-Linux) using `@nanocell/core`, modular helpers from `@nanocell/harness-runtime`, and `@modelcontextprotocol/sdk`.
+`nanoneko` is built in TypeScript on Node.js (`>=24.20.0`, with WebAssembly JSPI enabled by default for `unkernel` Wasm-Linux) using `@nanocell/core`, modular helpers from `@nanocell/harness-runtime`, `@nanocell/runtime-wasm-os`, and `@modelcontextprotocol/sdk`.
 
 ### Direct `createNanocell` Composition
 
@@ -99,7 +99,7 @@ Instead of wrapping `HarnessCell` (which disables **OS Sandbox** via `os: false`
   - **Optional WASI Toolboxes**: `@nanocell/toolbox-office` (PDF/XLSX/DOCX/PPTX) and `@nanocell/toolbox-typst` are optional dependencies loaded only when installed and enabled in configuration.
 - **OS Sandbox** (lazy-booted only on explicit `runtime: 'os'` or automatic escalation, default `backend: 'auto'`):
   - On macOS/Linux, `'auto'` selects `NativeOsSandboxRuntime` (`sandbox-exec` / `bwrap`, ~10 ms).
-  - On Windows (where `NativeOsSandboxRuntime` has no driver) or when configured as `backend: 'wasm-os'`, `nanoneko` lazily loads optional `@nanocell/runtime-wasm-os` (`unkernel` Debian/Alpine Wasm-Linux over 9p VFS) if Node.js 24+ JSPI is available, degrading cleanly to **Core Sandbox** with an actionable diagnostic otherwise.
+  - On Windows (where `NativeOsSandboxRuntime` has no driver) or when configured as `backend: 'wasm-os'`, `nanoneko` lazily loads `@nanocell/runtime-wasm-os` (`unkernel` Debian/Alpine Wasm-Linux over 9p VFS) when WebAssembly JSPI is active (default on Node.js 24.20+ and 26+), degrading cleanly to **Core Sandbox** with an actionable diagnostic otherwise.
   - Can be disabled completely with `os.enabled = false` for pure Core Sandbox deployments.
 
 ### Resource & Output Limits

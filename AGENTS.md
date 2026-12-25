@@ -6,7 +6,7 @@ Repository standards and engineering guidelines for contributors and AI coding a
 
 `nanoneko` is a native Google Antigravity plugin (supporting both **Antigravity App** and **Antigravity CLI** with full functional parity) that brings **Nanocell**'s lightweight, containerless sandbox and Programmatic Tool Calling (PTC) runtime to Antigravity agents.
 
-- **Runtime stack**: TypeScript / Node.js (`>=22.18.0`, `>=24.0.0` with WebAssembly JSPI for optional `unkernel` Wasm-Linux **OS Sandbox**), built directly over `@nanocell/core`, modular primitives from `@nanocell/harness-runtime` (`MountLayout`, `PathMapper`, `buildMirroredPolicy`, `AccessGrantStore`), and `@modelcontextprotocol/sdk`.
+- **Runtime stack**: TypeScript / Node.js (`>=24.20.0`, enabling WebAssembly JSPI by default for `unkernel` Wasm-Linux **OS Sandbox** across Node.js 24.20+ LTS and Node.js 26 LTS), built directly over `@nanocell/core`, modular primitives from `@nanocell/harness-runtime` (`MountLayout`, `PathMapper`, `buildMirroredPolicy`, `AccessGrantStore`), `@nanocell/runtime-wasm-os`, and `@modelcontextprotocol/sdk`.
 - **Plugin shape**: Native Antigravity plugin (`plugin.json`, `mcp_config.json`, `hooks.json`, `rules/AGENTS.md`, `skills/`, `agents/`, `assets/`, `scripts/`). Core features must never depend on App-only Sidecars or MCP Apps UI.
 - **Tool surface**: Single MCP server keyed as `sandbox` (namespaced by Antigravity as `nanoneko_sandbox`):
   - **2 Eager tools** (`tools.<name>.eager: true` and `_meta["antigravity/alwaysLoad"]: true`): `ptc`, `exec`.

@@ -22,7 +22,7 @@ description: >-
 
 ## 2. Optional OS Sandbox Escalation
 
-- Default **OS Sandbox** backend is `auto` (lazy-booted): macOS `sandbox-exec` / Linux `bwrap`, or `unkernel` Wasm-Linux on Windows (requires Node.js 24+ JSPI and `@nanocell/runtime-wasm-os`).
+- Default **OS Sandbox** backend is `auto` (lazy-booted): macOS `sandbox-exec` / Linux `bwrap`, or `unkernel` Wasm-Linux on Windows (requires Node.js 24.20+ JSPI and `@nanocell/runtime-wasm-os`).
 - Pass `runtime: "os"` to `mcp_nanoneko_sandbox_exec` when you explicitly need full Linux userland tools or CPython C-extensions.
 - Never escalate host-native compiler builds (`cargo`, `msbuild`, `xcodebuild`, `docker`) to `unkernel`; use Antigravity's native `run_command`.
 

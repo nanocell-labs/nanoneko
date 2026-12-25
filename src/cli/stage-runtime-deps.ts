@@ -45,7 +45,7 @@ export function findRuntimeNodeModules(startDir: string): string | null {
 }
 
 /**
- * Copy the minimal transitive closure of `@nanocell/*` and optional `unkernel` runtime
+ * Copy the minimal transitive closure of `@nanocell/*` and `unkernel` runtime
  * packages into `<targetPluginDir>/node_modules/` (dereferencing symlinks) so the
  * installed plugin directory is completely self-contained.
  */

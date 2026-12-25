@@ -167,7 +167,8 @@ export function isMainModule(metaUrl: string, argv1 = process.argv[1]): boolean 
 
 /**
  * Check whether the current Node.js runtime has WebAssembly JSPI enabled
- * (`WebAssembly.Suspending` and `WebAssembly.promising`), required by `unkernel`.
+ * (`WebAssembly.Suspending` and `WebAssembly.promising`), required by `unkernel`
+ * (enabled by default starting in Node.js 24.20.0 and Node.js 26+).
  */
 export function isWasmOsJspiSupported(nodeVersion = process.versions.node): boolean {
   const major = Number.parseInt(nodeVersion.split('.')[0] ?? '0', 10);

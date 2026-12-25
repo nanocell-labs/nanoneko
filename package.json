@@ -23,7 +23,7 @@
     "mcp"
   ],
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=24.20.0"
   },
   "bin": {
     "nanoneko": "./dist/cli/nanoneko-ctl.js",
@@ -71,10 +71,8 @@
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@nanocell/core": "^0.3.1",
     "@nanocell/harness-runtime": "^0.3.1",
+    "@nanocell/runtime-wasm-os": "^0.3.1",
     "zod": "^3.25.76"
-  },
-  "optionalDependencies": {
-    "@nanocell/runtime-wasm-os": "^0.3.1"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

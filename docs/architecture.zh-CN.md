@@ -49,7 +49,7 @@
           |   可选 OS Sandbox          |
           | - Native: Seatbelt / bwrap|
           | - Wasm-Linux: unkernel    |
-          |   (Node 24+ JSPI)         |
+          |   (Node 24.20+ JSPI)      |
           +---------------------------+
 ```
 
@@ -84,7 +84,7 @@ dist/plugin/
 
 ## 3. 执行运行时与技术栈
 
-`nanoneko` 使用 TypeScript / Node.js（`>=22.18.0`；可选 `unkernel` Wasm-Linux 需要 Node.js `>=24.0.0` JSPI）构建，基于 `@nanocell/core`、`@nanocell/harness-runtime` 的模块化原语以及 `@modelcontextprotocol/sdk`。
+`nanoneko` 使用 TypeScript / Node.js（`>=24.20.0`，默认开启 WebAssembly JSPI 以支持 `unkernel` Wasm-Linux）构建，基于 `@nanocell/core`、`@nanocell/harness-runtime` 的模块化原语、`@nanocell/runtime-wasm-os` 以及 `@modelcontextprotocol/sdk`。
 
 ### 直接组合 `createNanocell`
 
@@ -99,7 +99,7 @@ dist/plugin/
   - **可选 WASI 工具箱**：`@nanocell/toolbox-office`（PDF/XLSX/DOCX/PPTX）与 `@nanocell/toolbox-typst` 作为可选依赖，仅在安装并配置启用后按需加载。
 - **OS Sandbox**（仅在显式指定 `runtime: 'os'` 或触发自动升级时懒加载启动，默认 `backend: 'auto'`）：
   - macOS / Linux 下 `'auto'` 优先选择低开销的 `NativeOsSandboxRuntime`（`sandbox-exec` / `bwrap`，约 10 ms）。
-  - Windows 下（`NativeOsSandboxRuntime` 无原生驱动）或显式配置 `backend: 'wasm-os'` 时，若满足 Node.js 24+ JSPI 且已安装可选依赖 `@nanocell/runtime-wasm-os`，则懒加载 `unkernel`（Debian/Alpine Wasm-Linux + 9p VFS）；否则优雅降级到纯 **Core Sandbox** 并给出明确诊断。
+  - Windows 下（`NativeOsSandboxRuntime` 无原生驱动）或显式配置 `backend: 'wasm-os'` 时，只要当前运行时支持 WebAssembly JSPI（Node.js 24.20+ 与 26+ 默认开启），便按需懒加载 `@nanocell/runtime-wasm-os`（`unkernel` Debian/Alpine Wasm-Linux + 9p VFS）；否则优雅降级到纯 **Core Sandbox** 并给出明确诊断。
   - 可在配置中通过 `os.enabled = false` 彻底关闭。
 
 ### 资源与输出上限

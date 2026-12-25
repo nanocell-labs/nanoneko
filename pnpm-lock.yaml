@@ -194,6 +194,9 @@ importers:
       '@nanocell/harness-runtime':
         specifier: ^0.3.1
         version: 0.3.1(@nanocell/runtime-wasm-os@0.3.1)
+      '@nanocell/runtime-wasm-os':
+        specifier: ^0.3.1
+        version: 0.3.1
       zod:
         specifier: ^3.25.76
         version: 3.25.76
@@ -213,10 +216,6 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2))
-    optionalDependencies:
-      '@nanocell/runtime-wasm-os':
-        specifier: ^0.3.1
-        version: 0.3.1
 
 packages:
 
@@ -1373,7 +1372,6 @@ snapshots:
       '@nanocell/vfs': 0.3.1
       '@nanocell/wasi-host': 0.3.1
       unkernel: 0.3.0-261211-8c60aa6
-    optional: true
 
   '@nanocell/toolbox@0.3.1': {}
 
@@ -1977,8 +1975,7 @@ snapshots:
 
   undici-types@7.24.6: {}
 
-  unkernel@0.3.0-261211-8c60aa6:
-    optional: true
+  unkernel@0.3.0-261211-8c60aa6: {}
 
   unpipe@1.0.0: {}
 

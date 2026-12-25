@@ -61,7 +61,7 @@ npx @nanocell/agy-nanoneko uninstall
 
 - **进程内多语言 PTC 运行时（`ptc`）**：在 **Core Sandbox** 中直接运行 TypeScript/JavaScript（**QuickJS-NG + Oxc**）与 Python 3（**Monty**）编排脚本，通过 `ptc.all()`、`ptc.search()`、`ptc.list()` 渐进式发现并组合调用工具，避免多轮中间结果撑爆上下文窗口。
 - **免容器 POSIX Shell 与 WASI 0.3 工具链（`exec`）**：亚毫秒级 Bash 5（`Brush`）管道与纯 Rust WASI 0.3 工具集（`coreutils`、`rg`、`sed`、`awk`、`jq`、`find`、`tar`、`curl`、`wget`、`xh`、只读 `git`），支持按需扩展 `@nanocell/toolbox-office` 与 `@nanocell/toolbox-typst`。
-- **可选 OS Sandbox 懒加载升级**：当遇到完整 CPython / Node 依赖或 Linux 用户态命令时，按需升级至 **OS Sandbox**（默认 `backend: 'auto'`——macOS `sandbox-exec` / Linux `bwrap`，Windows 或 Node.js 24+ JSPI 下支持 `unkernel` Wasm-Linux）。
+- **可选 OS Sandbox 懒加载升级**：当遇到完整 CPython / Node 依赖或 Linux 用户态命令时，按需升级至 **OS Sandbox**（默认 `backend: 'auto'`——macOS `sandbox-exec` / Linux `bwrap`，Windows 或 Node.js 24.20+ JSPI 下支持 `unkernel` Wasm-Linux）。
 - **事务型 SQLite VFS 与 CoW 工作区隔离**：通过 `SessionStart` 钩子自动挂载会话 **Workspace**，以 **Alias Mount** 强制单一 Overlay 不变量防重叠文件重复；支持 **Composite Snapshot** 存档/原子回滚、默认 `auto-commit` 同步模式（与原生构建无缝协同）及可选 `staged-cow` 隔离实验模式。
 - **MCP-to-PTC Hub 与可逆 MCP Handoff**：聚合下游 `stdio` / Streamable HTTP MCP 服务为 **Federated MCP Server**（`ptc.<server>.*`）；支持按需接管用户 Antigravity `mcp_config.json` 中的服务器并禁用原注册项，通过插件目录外的 **Handoff Ledger**（`~/.config/nanoneko/handoff.json`）保障分离或卸载时一键无损恢复。
 - **分层安全护栏**：宿主机敏感凭证目录永久 Hard-Deny、工作区敏感文件默认保护、外部目录 **Mount Grant** 走 MCP Elicitation 交互审批，以及 4 种 **Network Policy Mode**（默认 `allow` 公网放行 + SSRF 私网防护，另支持 `ask`、`bypass`、`deny`）。
@@ -98,7 +98,7 @@ npx @nanocell/agy-nanoneko uninstall
 ## 环境要求
 
 - **Google Antigravity**（Desktop App 和/或 `agy` CLI）
-- **Node.js `>=22.18.0`**（启用可选 `unkernel` Wasm-Linux **OS Sandbox** 需 `>=24.0.0` 并支持 WebAssembly JSPI）
+- **Node.js `>=24.20.0`**（支持 Node.js 26 LTS 与 24.20+ LTS，默认开启 WebAssembly JSPI 以支持 `unkernel` Wasm-Linux **OS Sandbox**）
 - **pnpm `>=10`**（本地开发构建）
 
 ## 许可证

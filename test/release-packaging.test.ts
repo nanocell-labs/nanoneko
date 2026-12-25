@@ -75,8 +75,15 @@ describe('release packaging and install-time dependency staging', () => {
     const staged = stageRuntimeDependencies(nm!, targetDir);
     expect(staged).toContain('@nanocell/core');
     expect(staged).toContain('@nanocell/harness-runtime');
+    expect(staged).toContain('@nanocell/runtime-wasm-os');
+    expect(staged).toContain('unkernel');
     expect(
       fs.existsSync(path.join(targetDir, 'node_modules', '@nanocell', 'core', 'package.json'))
+    ).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(targetDir, 'node_modules', '@nanocell', 'runtime-wasm-os', 'package.json')
+      )
     ).toBe(true);
   });
 

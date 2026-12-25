@@ -20,7 +20,7 @@
   - **Eager 工具**：`ptc`（基于 QuickJS-NG + Oxc 的 TS/JS 与基于 Monty 的 Python 3，支持 `ptc.*` 渐进式发现与 VFS 读写）和 `exec`（Bash 5 / WASI 0.3 管道，支持按需懒加载升级至 **OS Sandbox**）。
   - **Lazy 工具**：`ptc_discover`、`snapshot`、`mount`、`session`。
 - **基于 `@nanocell/core` 的直接组合运行时与单一 Overlay 挂载**：
-  - 直接组合 `createNanocell`，完整保留可选 **OS Sandbox** 支持（默认 `backend: 'auto'`，自动检测 Node.js 24+ WebAssembly JSPI 对 `unkernel` 的支持）。
+  - 直接组合 `createNanocell`，完整保留可选 **OS Sandbox** 支持（默认 `backend: 'auto'`，自动检测 Node.js 24.20+ WebAssembly JSPI 对 `unkernel` 的支持）。
   - 默认以 `auto-commit` **Workspace Sync Mode** 进行工作区 CoW 挂载，同时支持 `staged-cow` 隔离实验与 **Composite Snapshot** 原子回滚。
   - 针对嵌套多根工作区及祖先 **Host Mount** 自动注入 **Alias Mount**，保证同一宿主机目录树始终只由单一 Overlay 托管。
 - **分层安全护栏**：

@@ -61,7 +61,7 @@ npx @nanocell/agy-nanoneko uninstall
 
 - **In-Process PTC Runtimes (`ptc`)**: Execute TypeScript/JavaScript (**QuickJS-NG + Oxc**) and Python 3 (**Monty**) programs directly in the **Core Sandbox** with `ptc.*` progressive tool discovery (`ptc.all()`, `ptc.search()`, `ptc.list()`), avoiding multi-turn context bloat.
 - **Containerless POSIX Shell & WASI 0.3 Toolbox (`exec`)**: Sub-millisecond Bash 5 (`Brush`) pipelines and pure-Rust WASI 0.3 CLI tools (`coreutils`, `rg`, `sed`, `awk`, `jq`, `find`, `tar`, `curl`, `wget`, `xh`, read-only `git`) with optional `@nanocell/toolbox-office` and `@nanocell/toolbox-typst` packs.
-- **Optional OS Sandbox Fallback**: Lazily escalates Linux or full CPython/Node workloads to **OS Sandbox** (`backend: 'auto'` by default — macOS `sandbox-exec` / Linux `bwrap`, or `unkernel` Wasm-Linux on Windows / Node.js 24+ JSPI).
+- **Optional OS Sandbox Fallback**: Lazily escalates Linux or full CPython/Node workloads to **OS Sandbox** (`backend: 'auto'` by default — macOS `sandbox-exec` / Linux `bwrap`, or `unkernel` Wasm-Linux on Windows / Node.js 24.20+ JSPI).
 - **Transactional SQLite VFS & Copy-on-Write Isolation**: Automatic session **Workspace** mounting via `SessionStart` hook, Single-Overlay **Alias Mount** deduplication, **Composite Snapshots** with atomic rollback, default `auto-commit` **Workspace Sync Mode** (for seamless **Native Execution** builds), and opt-in `staged-cow` experimentation.
 - **MCP-to-PTC Hub & Reversible MCP Handoff**: Connect downstream `stdio` and Streamable HTTP MCP servers as **Federated MCP Servers** (`ptc.<server>.*`), with opt-in adoption of Antigravity `mcp_config.json` servers backed by an external **Handoff Ledger** (`~/.config/nanoneko/handoff.json`) for reliable restoration on detach or uninstall.
 - **Layered Security Guardrails**: Permanent hard-deny rules for host credential stores, default workspace secret protection, interactive **Mount Grants** via MCP Elicitation, and configurable **Network Policy Modes** (`allow` with SSRF protection by default, plus `ask`, `bypass`, and `deny`).
@@ -98,7 +98,7 @@ npx @nanocell/agy-nanoneko uninstall
 ## Requirements
 
 - **Google Antigravity** (Desktop App and/or `agy` CLI)
-- **Node.js `>=22.18.0`** (`>=24.0.0` with WebAssembly JSPI for optional `unkernel` Wasm-Linux **OS Sandbox**)
+- **Node.js `>=24.20.0`** (Node.js 26 LTS or 24.20+ LTS, with WebAssembly JSPI enabled by default for `unkernel` Wasm-Linux **OS Sandbox**)
 - **pnpm `>=10`** (for local development)
 
 ## License

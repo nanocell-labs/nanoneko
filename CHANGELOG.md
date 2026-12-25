@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - **Eager tools**: `ptc` (TypeScript/JavaScript via QuickJS-NG + Oxc and Python 3 via Monty with `ptc.*` progressive discovery and VFS access) and `exec` (Bash 5 / WASI 0.3 pipelines with optional lazy **OS Sandbox** escalation).
   - **Lazy tools**: `ptc_discover`, `snapshot`, `mount`, and `session`.
 - **Direct `@nanocell/core` Session Runtime & Single-Overlay Mounting**:
-  - Direct `createNanocell` composition preserving optional **OS Sandbox** (`backend: 'auto'` by default with Node.js 24+ WebAssembly JSPI detection for `unkernel`).
+  - Direct `createNanocell` composition preserving optional **OS Sandbox** (`backend: 'auto'` by default with Node.js 24.20+ WebAssembly JSPI detection for `unkernel`).
   - Automatic **Workspace** Copy-on-Write mounting with `auto-commit` default **Workspace Sync Mode**, opt-in `staged-cow` experimentation, and **Composite Snapshots** with atomic rollback.
   - Single-Overlay **Alias Mount** deduplication across nested multi-root workspaces and ancestor **Host Mounts**.
 - **Layered Security Guardrails**:
