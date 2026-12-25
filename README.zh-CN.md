@@ -10,8 +10,9 @@
 
 ### 方式一：通过 npm（`npx`）安装
 
+自动组装当前平台的 `@nanocell/*` 运行时依赖并安装至 Antigravity（App 与 CLI 同步）：
+
 ```bash
-# 自动组装当前平台的 @nanocell/* 运行时依赖并安装至 Antigravity（App 与 CLI 同步）
 npx @nanocell/agy-nanoneko install
 ```
 
@@ -25,15 +26,23 @@ agy plugin install ./nanoneko-<version>-<platform>.zip
 
 ### 方式三：从源码构建与安装
 
+安装依赖、构建插件产物并运行测试：
+
 ```bash
 pnpm install
 pnpm build
 pnpm test
+```
 
-# 严格校验构建产物是否符合 Antigravity 原生插件规范
+严格校验构建产物是否符合 Antigravity 原生插件规范：
+
+```bash
 agy plugin validate --strict ./dist/plugin
+```
 
-# 本地安装至 Antigravity（App 与 CLI 自动同步）
+本地安装至 Antigravity（App 与 CLI 自动同步）：
+
+```bash
 agy plugin install ./dist/plugin
 ```
 

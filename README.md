@@ -10,8 +10,9 @@ English | [简体中文](./README.zh-CN.md)
 
 ### Option 1: Install via npm (`npx`)
 
+Stages current-platform `@nanocell/*` runtime dependencies and installs into Antigravity (App & CLI):
+
 ```bash
-# Stages current-platform @nanocell/* runtime dependencies and installs into Antigravity (App & CLI)
 npx @nanocell/agy-nanoneko install
 ```
 
@@ -25,15 +26,23 @@ agy plugin install ./nanoneko-<version>-<platform>.zip
 
 ### Option 3: Build & Install from Source
 
+Install dependencies, build the plugin bundle, and run tests:
+
 ```bash
 pnpm install
 pnpm build
 pnpm test
+```
 
-# Validate the assembled native Antigravity plugin strictly
+Strictly validate the assembled native Antigravity plugin:
+
+```bash
 agy plugin validate --strict ./dist/plugin
+```
 
-# Install locally into Antigravity (syncs across App & CLI)
+Install locally into Antigravity (syncs across App & CLI):
+
+```bash
 agy plugin install ./dist/plugin
 ```
 
