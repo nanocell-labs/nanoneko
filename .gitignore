@@ -11,4 +11,5 @@ coverage/
 .DS_Store
 .cache/
 .pnpm-store/
+.tmp/
 *.log
