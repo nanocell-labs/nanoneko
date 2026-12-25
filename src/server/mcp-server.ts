@@ -43,7 +43,7 @@ export function createNanonekoMcpServer(
   const server = new Server(
     {
       name: 'nanoneko-sandbox',
-      version: opts.version ?? '0.1.0',
+      version: opts.version ?? '0.1.1',
     },
     {
       capabilities: {

@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-25
+
+### Changed
+
+- **Node.js `>=24.20.0` Runtime Floor & Bundled OS Sandbox Dependency**:
+  - Raised `engines.node` from `>=22.18.0` to `>=24.20.0` (and esbuild target to `node24`) so WebAssembly JSPI is enabled by default across supported Node.js 24.20+ LTS and Node.js 26 LTS runtimes.
+  - Promoted `@nanocell/runtime-wasm-os` from `optionalDependencies` to `dependencies` so `npx @nanocell/agy-nanoneko install` always stages the `unkernel` Wasm-Linux **OS Sandbox** runtime without requiring reinstallation after upgrading Node.js.
+  - Upgraded the test suite to Vitest v5 (`^5.1.2`) with Vite 8 (`^8.4.6`) and updated the CI test matrix to Node.js 24 and Node.js 26 across Linux and Windows.
+
+### Fixed
+
+- **`nanoneko-ctl doctor` OS Sandbox Diagnostics**: Accurately distinguish missing WebAssembly JSPI support from a missing `@nanocell/runtime-wasm-os` package when reporting fallback to **Core Sandbox**.
+- **README Install Snippets**: Kept fenced installation command blocks in `README.md` and `README.zh-CN.md` free of inline shell comments for direct copy-paste execution.
+
 ## [0.1.0] - 2026-12-24
 
 ### Added

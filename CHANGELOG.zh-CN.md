@@ -8,6 +8,20 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-25
+
+### 变更
+
+- **Node.js `>=24.20.0` 运行时门槛与必选 OS Sandbox 依赖**：
+  - 将 `engines.node` 由 `>=22.18.0` 收紧至 `>=24.20.0`（同步将 esbuild 构建目标更新为 `node24`），确保支持的 Node.js 24.20+ LTS 与 Node.js 26 LTS 均默认开启 WebAssembly JSPI。
+  - 将 `@nanocell/runtime-wasm-os` 由 `optionalDependencies` 提升为必选 `dependencies`，确保 `npx @nanocell/agy-nanoneko install` 始终完整打包 `unkernel` Wasm-Linux **OS Sandbox** 运行时，避免升级 Node.js 后需要卸载重装插件。
+  - 测试工具链迁移至 Vitest v5（`^5.1.2`）与 Vite 8（`^8.4.6`），CI 矩阵更新为 Linux 与 Windows 双平台的 Node.js 24 与 Node.js 26。
+
+### 修复
+
+- **`nanoneko-ctl doctor` OS Sandbox 降级诊断**：回退至 **Core Sandbox** 时准确区分缺失 WebAssembly JSPI 支持与缺失 `@nanocell/runtime-wasm-os` 依赖包。
+- **README 安装命令块**：移除 `README.md` 与 `README.zh-CN.md` 安装命令代码块中的行内注释，方便直接复制运行。
+
 ## [0.1.0] - 2026-12-24
 
 ### 新增

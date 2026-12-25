@@ -1,6 +1,6 @@
 {
   "name": "@nanocell/agy-nanoneko",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A featherweight Nanocell sandbox and Programmatic Tool Calling (PTC) plugin for Google Antigravity",
   "type": "module",
   "packageManager": "pnpm@12.30.1",
