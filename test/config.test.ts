@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { shouldUseWasmAotCache } from '../src/config/defaults.js';
 import { createDefaultConfig, loadNanonekoConfig } from '../src/config/loader.js';
 
 const tmpDirs: string[] = [];
@@ -227,5 +228,16 @@ describe('config loader and workspace trust', () => {
     expect(trusted.os.distro).toBe('alpine');
     expect(trusted.network.proxyUrl).toBe('http://127.0.0.1:8080');
     expect(trusted.skills).toEqual([path.resolve(skillDir)]);
+  });
+
+  it('disables Wasmtime on-disk AOT cache by default on linux-arm64 and honors NANONEKO_WASM_AOT_CACHE override', () => {
+    expect(shouldUseWasmAotCache({}, 'linux', 'arm64')).toBe(false);
+    expect(shouldUseWasmAotCache({}, 'linux', 'x64')).toBe(true);
+    expect(shouldUseWasmAotCache({}, 'darwin', 'arm64')).toBe(true);
+    expect(shouldUseWasmAotCache({}, 'win32', 'x64')).toBe(true);
+    expect(shouldUseWasmAotCache({ NANONEKO_WASM_AOT_CACHE: '1' }, 'linux', 'arm64')).toBe(true);
+    expect(shouldUseWasmAotCache({ NANONEKO_WASM_AOT_CACHE: 'true' }, 'linux', 'arm64')).toBe(true);
+    expect(shouldUseWasmAotCache({ NANONEKO_WASM_AOT_CACHE: '0' }, 'linux', 'x64')).toBe(false);
+    expect(shouldUseWasmAotCache({ NANONEKO_WASM_AOT_CACHE: 'false' }, 'win32', 'x64')).toBe(false);
   });
 });

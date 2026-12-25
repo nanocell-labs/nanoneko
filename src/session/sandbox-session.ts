@@ -5,6 +5,7 @@ import {
   PtcReply,
   QuickJsRuntime,
   WasiHost,
+  configureSharedNativeEngine,
   createNanocell,
   detectOsSandboxDriver,
   getSharedNativeEngine,
@@ -38,6 +39,7 @@ import {
   DEFAULT_WORKSPACE_MOUNT,
   getDefaultHardDenyHostPaths,
   isWasmOsJspiSupported,
+  shouldUseWasmAotCache,
 } from '../config/defaults.js';
 import type {
   NanonekoConfig,
@@ -242,10 +244,19 @@ export class SandboxSession {
 
     // Use a dedicated NativeWasmEngine when optional WASI toolboxes are enabled so
     // `cell.loadToolbox` and `execShell` execute against the exact same engine instance.
+    const aotCache = shouldUseWasmAotCache(opts.env);
     const hasEnabledToolboxes = Object.values(opts.config.toolboxes).some((tb) => tb.enabled);
-    this.nativeEngine = hasEnabledToolboxes
-      ? new NativeWasmEngine({ defaultMemoryLimitBytes: opts.config.limits.perToolMemoryBytes })
-      : getSharedNativeEngine();
+    if (hasEnabledToolboxes) {
+      this.nativeEngine = new NativeWasmEngine({
+        defaultMemoryLimitBytes: opts.config.limits.perToolMemoryBytes,
+        aotCache,
+      });
+    } else {
+      if (!aotCache) {
+        configureSharedNativeEngine({ aotCache: false });
+      }
+      this.nativeEngine = getSharedNativeEngine(aotCache ? undefined : { aotCache: false });
+    }
 
     const osConfig: NanocellOsConfig = isOsBackendUsable(opts.config.os)
       ? {

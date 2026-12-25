@@ -179,3 +179,22 @@ export function isWasmOsJspiSupported(nodeVersion = process.versions.node): bool
     typeof wasm?.promising === 'function'
   );
 }
+
+/**
+ * Determine whether Wasmtime's on-disk `.cwasm` AOT cache should be enabled.
+ *
+ * Wasmtime 51.0.1 `Component::deserialize_file` triggers `SIGSEGV` on Linux arm64
+ * hosts (e.g. Neoverse-N2 / Linux 7.x), whereas in-memory compilation (`aotCache: false`)
+ * executes cleanly and still retains compiled components for the engine lifetime.
+ * Set `NANONEKO_WASM_AOT_CACHE=1|0` to override explicitly.
+ */
+export function shouldUseWasmAotCache(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch
+): boolean {
+  const override = env.NANONEKO_WASM_AOT_CACHE?.trim().toLowerCase();
+  if (override === '1' || override === 'true') return true;
+  if (override === '0' || override === 'false') return false;
+  return !(platform === 'linux' && arch === 'arm64');
+}
