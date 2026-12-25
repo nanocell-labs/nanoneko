@@ -8,27 +8,104 @@ English | [简体中文](./README.zh-CN.md)
 
 ## Installation & Quickstart
 
-### Option 1: Install via npm (`npx`)
+### Recommended: Install via npm or pnpm
 
-Stages current-platform `@nanocell/*` runtime dependencies and installs into Antigravity (App & CLI):
+Install `@nanocell/agy-nanoneko` globally so your package manager tracks versions, upgrades, and removal cleanly (keeping `nanoneko-ctl` — also aliased as `nanoneko` — on `PATH`), then stage the current-platform `@nanocell/*` runtime dependencies into Antigravity (syncs across App & CLI).
+
+Using **npm**:
 
 ```bash
-npx @nanocell/agy-nanoneko install
+npm install -g @nanocell/agy-nanoneko
+nanoneko-ctl install
 ```
 
-### Option 2: Install a Prebuilt Platform Archive from GitHub Releases
-
-Download the matching archive (`nanoneko-<version>-<platform>.zip`, available for `linux-x64`, `darwin-arm64`, and `win32-x64`) from [GitHub Releases](https://github.com/nanocell-labs/nanoneko/releases) and install it directly:
+Or using **pnpm**:
 
 ```bash
-agy plugin install ./nanoneko-<version>-<platform>.zip
+pnpm add -g @nanocell/agy-nanoneko
+nanoneko-ctl install
 ```
 
-### Option 3: Build & Install from Source
-
-Install dependencies, build the plugin bundle, and run tests:
+Verify the environment and plugin registration:
 
 ```bash
+nanoneko-ctl doctor
+agy plugin list
+```
+
+### Upgrade
+
+Update the global package and re-sync the Antigravity plugin bundle.
+
+Using **npm**:
+
+```bash
+npm install -g @nanocell/agy-nanoneko@latest
+nanoneko-ctl install
+```
+
+Or using **pnpm**:
+
+```bash
+pnpm add -g @nanocell/agy-nanoneko@latest
+nanoneko-ctl install
+```
+
+### Uninstall
+
+Restore any handed-off Antigravity MCP servers recorded in the **Handoff Ledger**, remove the plugin from Antigravity, and uninstall the global package.
+
+If installed via **npm**:
+
+```bash
+nanoneko-ctl uninstall
+npm uninstall -g @nanocell/agy-nanoneko
+```
+
+If installed via **pnpm**:
+
+```bash
+nanoneko-ctl uninstall
+pnpm remove -g @nanocell/agy-nanoneko
+```
+
+If installed from a GitHub Release archive or from source (without the global CLI) and no MCP servers were adopted via **MCP Handoff**, uninstall directly via Antigravity CLI:
+
+```bash
+agy plugin uninstall nanoneko
+```
+
+If MCP servers were adopted via **MCP Handoff** without the global CLI installed, restore them with the bundled script before uninstalling.
+
+On macOS / Linux:
+
+```bash
+node ~/.gemini/config/plugins/nanoneko/scripts/nanoneko-ctl.mjs mcp restore
+agy plugin uninstall nanoneko
+```
+
+On Windows (PowerShell):
+
+```powershell
+node "$HOME/.gemini/config/plugins/nanoneko/scripts/nanoneko-ctl.mjs" mcp restore
+agy plugin uninstall nanoneko
+```
+
+### Alternative: Offline Install from GitHub Releases
+
+For offline environments or when verifying checksums against `SHA256SUMS.txt`, download the matching self-contained archive (`linux-x64`, `darwin-arm64`, or `win32-x64`) from [GitHub Releases](https://github.com/nanocell-labs/nanoneko/releases), extract it into a folder named `nanoneko`, and install that directory:
+
+```bash
+agy plugin install ./nanoneko
+```
+
+### Alternative: Build & Install from Source
+
+Clone the repository, install dependencies, build the plugin bundle, and run tests:
+
+```bash
+git clone https://github.com/nanocell-labs/nanoneko.git
+cd nanoneko
 pnpm install
 pnpm build
 pnpm test
@@ -48,13 +125,31 @@ agy plugin install ./dist/plugin
 
 ### Management CLI (`nanoneko-ctl`)
 
-Manage diagnostics, **MCP Handoff**, and safe uninstallation via `npx @nanocell/agy-nanoneko` (or the bundled `scripts/nanoneko-ctl.mjs`):
+Run diagnostics and manage **MCP Handoff** using the globally installed `nanoneko-ctl` (or its shorthand alias `nanoneko`).
+
+Inspect runtime readiness and active **MCP Handoff** state:
 
 ```bash
-npx @nanocell/agy-nanoneko doctor
-npx @nanocell/agy-nanoneko mcp adopt <server-name> --disable-agy
-npx @nanocell/agy-nanoneko mcp restore
-npx @nanocell/agy-nanoneko uninstall
+nanoneko-ctl doctor
+nanoneko-ctl mcp status
+```
+
+Adopt an Antigravity MCP server into `nanoneko` PTC and disable Antigravity's direct registration:
+
+```bash
+nanoneko-ctl mcp adopt <server-name> --disable-agy
+```
+
+Release a single adopted server:
+
+```bash
+nanoneko-ctl mcp release <server-name>
+```
+
+Restore all handed-off servers recorded in the **Handoff Ledger**:
+
+```bash
+nanoneko-ctl mcp restore
 ```
 
 ## Key Capabilities
@@ -99,7 +194,7 @@ npx @nanocell/agy-nanoneko uninstall
 
 - **Google Antigravity** (Desktop App and/or `agy` CLI)
 - **Node.js `>=24.20.0`** (Node.js 26 LTS or 24.20+ LTS, with WebAssembly JSPI enabled by default for `unkernel` Wasm-Linux **OS Sandbox**)
-- **pnpm `>=10`** (for local development)
+- **pnpm `>=10`** (optional for global install; required for building from source)
 
 ## License
 

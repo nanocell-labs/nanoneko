@@ -8,39 +8,116 @@
 
 ## 安装与快速开始
 
-### 方式一：通过 npm（`npx`）安装
+### 推荐方式：通过 npm 或 pnpm 全局安装
 
-自动组装当前平台的 `@nanocell/*` 运行时依赖并安装至 Antigravity（App 与 CLI 同步）：
+通过 npm 或 pnpm 全局安装 `@nanocell/agy-nanoneko`，方便平时查看版本、升级和卸载，同时会在 `PATH` 中提供 `nanoneko-ctl`（别名 `nanoneko`）命令；随后运行 `nanoneko-ctl install`，自动准备好当前平台的 `@nanocell/*` 运行时依赖并安装到 Antigravity（App 与 CLI 自动同步）。
+
+使用 **npm**：
 
 ```bash
-npx @nanocell/agy-nanoneko install
+npm install -g @nanocell/agy-nanoneko
+nanoneko-ctl install
 ```
 
-### 方式二：从 GitHub Releases 直接安装预打包插件
-
-前往 [GitHub Releases](https://github.com/nanocell-labs/nanoneko/releases) 下载对应平台的插件压缩包（`nanoneko-<version>-<platform>.zip`，提供 `linux-x64`、`darwin-arm64`、`win32-x64`），直接安装：
+或使用 **pnpm**：
 
 ```bash
-agy plugin install ./nanoneko-<version>-<platform>.zip
+pnpm add -g @nanocell/agy-nanoneko
+nanoneko-ctl install
 ```
 
-### 方式三：从源码构建与安装
-
-安装依赖、构建插件产物并运行测试：
+检查运行环境和插件安装状态：
 
 ```bash
+nanoneko-ctl doctor
+agy plugin list
+```
+
+### 升级
+
+更新全局包后，重新执行一次安装命令即可同步更新插件。
+
+使用 **npm**：
+
+```bash
+npm install -g @nanocell/agy-nanoneko@latest
+nanoneko-ctl install
+```
+
+或使用 **pnpm**：
+
+```bash
+pnpm add -g @nanocell/agy-nanoneko@latest
+nanoneko-ctl install
+```
+
+### 卸载
+
+先执行 `nanoneko-ctl uninstall`（会自动根据 **Handoff Ledger** 恢复之前接管的 Antigravity MCP 服务器并移除插件），再卸载全局包。
+
+通过 **npm** 安装时：
+
+```bash
+nanoneko-ctl uninstall
+npm uninstall -g @nanocell/agy-nanoneko
+```
+
+通过 **pnpm** 安装时：
+
+```bash
+nanoneko-ctl uninstall
+pnpm remove -g @nanocell/agy-nanoneko
+```
+
+如果是通过 GitHub Releases 离线包或源码安装的（没有全局 CLI），且没有使用过 **MCP Handoff**，直接用 Antigravity CLI 卸载即可：
+
+```bash
+agy plugin uninstall nanoneko
+```
+
+如果没有全局 CLI，但之前通过 **MCP Handoff** 接管过 MCP 服务器，请先用插件自带脚本恢复配置再卸载。
+
+macOS / Linux：
+
+```bash
+node ~/.gemini/config/plugins/nanoneko/scripts/nanoneko-ctl.mjs mcp restore
+agy plugin uninstall nanoneko
+```
+
+Windows（PowerShell）：
+
+```powershell
+node "$HOME/.gemini/config/plugins/nanoneko/scripts/nanoneko-ctl.mjs" mcp restore
+agy plugin uninstall nanoneko
+```
+
+### 备选方式：从 GitHub Releases 离线安装
+
+适合离线环境或需要用 `SHA256SUMS.txt` 校验文件的场景。从 [GitHub Releases](https://github.com/nanocell-labs/nanoneko/releases) 下载对应平台的完整压缩包（支持 `linux-x64`、`darwin-arm64`、`win32-x64`），解压到 `nanoneko` 文件夹后直接安装：
+
+```bash
+agy plugin install ./nanoneko
+```
+
+### 备选方式：从源码构建与安装
+
+克隆仓库、安装依赖、构建插件并运行测试：
+
+```bash
+git clone https://github.com/nanocell-labs/nanoneko.git
+cd nanoneko
 pnpm install
 pnpm build
 pnpm test
 ```
 
-严格校验构建产物是否符合 Antigravity 原生插件规范：
+校验构建产物是否符合 Antigravity 插件规范：
 
 ```bash
 agy plugin validate --strict ./dist/plugin
 ```
 
-本地安装至 Antigravity（App 与 CLI 自动同步）：
+安装到本地 Antigravity（App 与 CLI 自动同步）：
 
 ```bash
 agy plugin install ./dist/plugin
@@ -48,13 +125,31 @@ agy plugin install ./dist/plugin
 
 ### 管理命令（`nanoneko-ctl`）
 
-通过 `npx @nanocell/agy-nanoneko`（或插件内嵌的 `scripts/nanoneko-ctl.mjs`）执行环境自检、**MCP Handoff** 管理与安全卸载：
+全局安装后，可以直接运行 `nanoneko-ctl`（或简写 `nanoneko`）进行环境检查和 **MCP Handoff** 管理。
+
+查看运行环境和当前 **MCP Handoff** 状态：
 
 ```bash
-npx @nanocell/agy-nanoneko doctor
-npx @nanocell/agy-nanoneko mcp adopt <server-name> --disable-agy
-npx @nanocell/agy-nanoneko mcp restore
-npx @nanocell/agy-nanoneko uninstall
+nanoneko-ctl doctor
+nanoneko-ctl mcp status
+```
+
+将 Antigravity 中的 MCP 服务器接入 `nanoneko` PTC，并禁用原配置中的重复项：
+
+```bash
+nanoneko-ctl mcp adopt <server-name> --disable-agy
+```
+
+释放单个已接入的服务器并恢复原配置：
+
+```bash
+nanoneko-ctl mcp release <server-name>
+```
+
+按 **Handoff Ledger** 一键恢复所有已接管的服务器：
+
+```bash
+nanoneko-ctl mcp restore
 ```
 
 ## 核心能力
@@ -99,7 +194,7 @@ npx @nanocell/agy-nanoneko uninstall
 
 - **Google Antigravity**（Desktop App 和/或 `agy` CLI）
 - **Node.js `>=24.20.0`**（支持 Node.js 26 LTS 与 24.20+ LTS，默认开启 WebAssembly JSPI 以支持 `unkernel` Wasm-Linux **OS Sandbox**）
-- **pnpm `>=10`**（本地开发构建）
+- **pnpm `>=10`**（可选，全局安装也可使用；从源码构建时必需）
 
 ## 许可证
 
