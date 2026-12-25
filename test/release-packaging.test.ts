@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runNanonekoCtl } from '../src/cli/nanoneko-ctl.js';
+import { formatAutoOsSandboxStatus, runNanonekoCtl } from '../src/cli/nanoneko-ctl.js';
 import {
   findRuntimeNodeModules,
   stageRuntimeDependencies,
@@ -174,5 +174,20 @@ describe('release packaging and install-time dependency staging', () => {
     });
     expect(res.status, res.stderr).toBe(0);
     expect(res.stdout).toContain('nanoneko-ctl');
+  });
+
+  it('reports accurate doctor OS Sandbox fallback reasons for JSPI vs missing runtime-wasm-os package', () => {
+    expect(formatAutoOsSandboxStatus('wasm-os', true, true)).toBe('wasm-os');
+    expect(formatAutoOsSandboxStatus('native', false, false)).toBe('native');
+    expect(formatAutoOsSandboxStatus(null, true, false)).toBe(
+      'Core Sandbox only (@nanocell/runtime-wasm-os not installed)'
+    );
+    expect(formatAutoOsSandboxStatus(null, false, true)).toBe(
+      'Core Sandbox only (JSPI not active on this Node build)'
+    );
+    expect(formatAutoOsSandboxStatus(null, false, false)).toBe(
+      'Core Sandbox only (JSPI not active on this Node build; @nanocell/runtime-wasm-os not installed)'
+    );
+    expect(formatAutoOsSandboxStatus(null, true, true)).toBe('Core Sandbox only');
   });
 });

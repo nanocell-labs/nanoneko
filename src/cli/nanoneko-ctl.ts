@@ -29,6 +29,24 @@ export interface CliResult {
   readonly stderr: string;
 }
 
+/**
+ * Format the `OS Sandbox (auto)` summary line for `nanoneko-ctl doctor`,
+ * reporting the exact missing prerequisite(s) when falling back to Core Sandbox.
+ */
+export function formatAutoOsSandboxStatus(
+  resolvedBackend: string | null,
+  jspiSupported: boolean,
+  pkgInstalled: boolean
+): string {
+  if (resolvedBackend) return resolvedBackend;
+  const reasons: string[] = [];
+  if (!jspiSupported) reasons.push('JSPI not active on this Node build');
+  if (!pkgInstalled) reasons.push('@nanocell/runtime-wasm-os not installed');
+  return reasons.length > 0
+    ? `Core Sandbox only (${reasons.join('; ')})`
+    : 'Core Sandbox only';
+}
+
 function printHelp(): string {
   return [
     'nanoneko-ctl — Nanoneko Antigravity plugin & MCP Handoff management CLI',
@@ -309,7 +327,11 @@ export function runNanonekoCtl(
       }
       const lines = [
         `Node.js:          v${report.nodeVersion} (${report.platform})`,
-        `OS Sandbox (auto): ${report.resolvedAutoOsBackend ?? 'Core Sandbox only (JSPI not active on this Node build)'}`,
+        `OS Sandbox (auto): ${formatAutoOsSandboxStatus(
+          report.resolvedAutoOsBackend,
+          report.wasmOsJspiSupported,
+          report.wasmOsPackageInstalled
+        )}`,
         `Wasm-Linux JSPI:  supported=${report.wasmOsJspiSupported}, pkgInstalled=${report.wasmOsPackageInstalled}`,
         `Antigravity CLI:  ${report.agyCliAvailable ? report.agyCliVersion : 'not found on PATH'}`,
         `Config file:      ${report.configPath} (${report.configExists ? 'present' : 'default'})`,
