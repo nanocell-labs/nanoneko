@@ -40,6 +40,7 @@ import {
   getDefaultHardDenyHostPaths,
   isWasmOsJspiSupported,
   shouldUseWasmAotCache,
+  shouldUseWasmPoolingAllocator,
 } from '../config/defaults.js';
 import type {
   NanonekoConfig,
@@ -245,17 +246,21 @@ export class SandboxSession {
     // Use a dedicated NativeWasmEngine when optional WASI toolboxes are enabled so
     // `cell.loadToolbox` and `execShell` execute against the exact same engine instance.
     const aotCache = shouldUseWasmAotCache(opts.env);
+    const poolingAllocator = shouldUseWasmPoolingAllocator(opts.env);
     const hasEnabledToolboxes = Object.values(opts.config.toolboxes).some((tb) => tb.enabled);
     if (hasEnabledToolboxes) {
       this.nativeEngine = new NativeWasmEngine({
         defaultMemoryLimitBytes: opts.config.limits.perToolMemoryBytes,
         aotCache,
+        poolingAllocator,
       });
     } else {
-      if (!aotCache) {
-        configureSharedNativeEngine({ aotCache: false });
+      const sharedOverrides =
+        !aotCache || !poolingAllocator ? { aotCache, poolingAllocator } : undefined;
+      if (sharedOverrides) {
+        configureSharedNativeEngine(sharedOverrides);
       }
-      this.nativeEngine = getSharedNativeEngine(aotCache ? undefined : { aotCache: false });
+      this.nativeEngine = getSharedNativeEngine(sharedOverrides);
     }
 
     const osConfig: NanocellOsConfig = isOsBackendUsable(opts.config.os)
@@ -296,12 +301,15 @@ export class SandboxSession {
       workDir: DEFAULT_WORKSPACE_MOUNT,
       homeDir: DEFAULT_AGENT_HOME,
       os: osConfig,
-      nativeEngine: this.nativeEngine,
-      maxOutputBytes: opts.config.limits.maxOutputBytes,
-      // Disable Nanocell's built-in mount helpers so all mount requests route strictly
-      // through SingleOverlayMountManager without double-mounting via executeMountRequest.
-      registerMountCommand: false,
-      registerMountPtc: false,
+      limits: {
+        maxOutputBytes: opts.config.limits.maxOutputBytes,
+      },
+      runtime: {
+        nativeEngine: this.nativeEngine,
+        // Disable Nanocell's built-in mount helpers so all mount requests route strictly
+        // through SingleOverlayMountManager without double-mounting via executeMountRequest.
+        mountCommand: false,
+      },
     });
 
     this.registerSingleOverlayMountBridges();
@@ -657,7 +665,7 @@ export class SandboxSession {
 
     const osNetworkConflict =
       !this.network.isGuestNetworkEnabled() &&
-      this.cell.osBooted &&
+      this.cell.os.booted &&
       this.osBootedWithNetwork === true;
     if (requested === 'os' && osNetworkConflict) {
       throw new Error(
@@ -667,7 +675,7 @@ export class SandboxSession {
     }
 
     const osAllowed =
-      this.osBackendChoice !== 'off' && this.cell.osAvailable && !osNetworkConflict;
+      this.osBackendChoice !== 'off' && this.cell.os.available && !osNetworkConflict;
 
     const env: Record<string, string> = {
       HOME: DEFAULT_AGENT_HOME,
@@ -683,7 +691,7 @@ export class SandboxSession {
     const scopedView = this.syncLivePolicy();
 
     if (selected === 'os') {
-      const osRes = await this.cell.execLinux(params.script, {
+      const osRes = await this.cell.os.exec(params.script, {
         cwd,
         env,
         stdin: params.stdin,
@@ -779,7 +787,7 @@ export class SandboxSession {
           this.cell.rollback(preSnap.id);
         }
         this.syncLivePolicy();
-        const osRes = await this.cell.execLinux(params.script, {
+        const osRes = await this.cell.os.exec(params.script, {
           cwd,
           env,
           stdin: params.stdin,
@@ -936,8 +944,8 @@ export class SandboxSession {
       osSandbox: {
         enabled: this.osBackendChoice !== 'off',
         backend: this.osBackendChoice,
-        available: this.osBackendChoice !== 'off' && this.cell.osAvailable,
-        booted: this.cell.osBooted,
+        available: this.osBackendChoice !== 'off' && this.cell.os.available,
+        booted: this.cell.os.booted,
       },
       mounts: this.layout.list().map((entry) => ({
         kind: entry.kind,
@@ -959,6 +967,13 @@ export class SandboxSession {
     if (this.disposed) return;
     this.disposed = true;
     this.grants.dispose();
+    if (
+      this.livePolicyVfs &&
+      isNativeVfsAdapter(this.livePolicyVfs) &&
+      this.livePolicyVfs !== this.cell.vfs
+    ) {
+      this.livePolicyVfs.close();
+    }
     this.mounts.disposeAll();
     this.layout.disposeAll();
     await this.cell.close();

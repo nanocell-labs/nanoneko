@@ -185,7 +185,7 @@ export function isWasmOsJspiSupported(nodeVersion = process.versions.node): bool
  *
  * Wasmtime 51.0.1 `Component::deserialize_file` triggers `SIGSEGV` on Linux arm64
  * hosts (e.g. Neoverse-N2 / Linux 7.x), whereas in-memory compilation (`aotCache: false`)
- * executes cleanly and still retains compiled components for the engine lifetime.
+ * retains compiled components for the engine lifetime without mapping `.cwasm` files.
  * Set `NANONEKO_WASM_AOT_CACHE=1|0` to override explicitly.
  */
 export function shouldUseWasmAotCache(
@@ -194,6 +194,26 @@ export function shouldUseWasmAotCache(
   arch: string = process.arch
 ): boolean {
   const override = env.NANONEKO_WASM_AOT_CACHE?.trim().toLowerCase();
+  if (override === '1' || override === 'true') return true;
+  if (override === '0' || override === 'false') return false;
+  return !(platform === 'linux' && arch === 'arm64');
+}
+
+/**
+ * Determine whether Wasmtime's `PoolingAllocationConfig` should be enabled.
+ *
+ * Pre-reserving pooling slots triggers `SIGSEGV` and worker hangs on Linux arm64
+ * under multi-component pipelines and forked Node.js workers; the on-demand
+ * allocator (`poolingAllocator: false`) matches `nanocell-engine`'s Rust default
+ * and runs reliably on Linux arm64.
+ * Set `NANONEKO_WASM_POOLING=1|0` to override explicitly.
+ */
+export function shouldUseWasmPoolingAllocator(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch
+): boolean {
+  const override = env.NANONEKO_WASM_POOLING?.trim().toLowerCase();
   if (override === '1' || override === 'true') return true;
   if (override === '0' || override === 'false') return false;
   return !(platform === 'linux' && arch === 'arm64');
