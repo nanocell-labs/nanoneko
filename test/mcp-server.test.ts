@@ -187,8 +187,9 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
       // Auto-commit default synced ts-out.txt to host workspace immediately
       expect(fs.readFileSync(path.join(ws, 'ts-out.txt'), 'utf8').trim()).toBe('HELLO-TS-123');
 
-      // 4. Call the same federated MCP tool from Python 3 PTC (Monty)
+      // 4. Call the same federated MCP tool AND sandboxed subprocess from Python 3 PTC (Monty)
       step = 'ptc_py';
+      fs.writeFileSync(path.join(ws, '.env'), 'PY_SUBPROC_SECRET=topsecret\n', 'utf8');
       const pyRes = await client.callTool({
         name: 'ptc',
         arguments: {
@@ -196,14 +197,73 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
           sessionId: 'e2e-1',
           workspace: ws,
           code: `
-import ptc
+import os, subprocess, ptc
+
 res = await ptc.mock_echo.echo(text='hello-py')
+
+# 1. subprocess.run with cwd, env, capture_output
+os.makedirs('/home/agent/workspace/py-sub', exist_ok=True)
+r1 = subprocess.run(
+    ['sh', '-c', 'printf "%s|%s" "$PWD" "$TAG"'],
+    cwd='/home/agent/workspace/py-sub',
+    env={'TAG': 'monty-ok'},
+    capture_output=True,
+    text=True,
+    check=True,
+)
+assert r1.stdout == '/home/agent/workspace/py-sub|monty-ok', r1.stdout
+
+# 2. shell=True + stdin + stderr=STDOUT
+r2 = subprocess.run(
+    'tr a-z A-Z; echo warn >&2',
+    input='hello\\n',
+    shell=True,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
+    text=True,
+)
+assert 'HELLO' in r2.stdout and 'warn' in r2.stdout, r2.stdout
+
+# 3. Popen binary communicate
+with subprocess.Popen(['cat'], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
+    out, _ = p.communicate(b'\\x00abc\\xff')
+    assert p.returncode == 0 and out == b'\\x00abc\\xff'
+
+# 4. Nested python3 shares VFS
+r3 = subprocess.check_output(
+    ['python3', '-c', "open('/home/agent/workspace/py-sub/child.txt','w').write('nested-ok'); print('ok')"],
+    text=True,
+)
+assert r3.strip() == 'ok' and open('/home/agent/workspace/py-sub/child.txt').read() == 'nested-ok'
+
+# 5. Missing command -> FileNotFoundError; timeout -> TimeoutExpired
+missing = False
+try:
+    subprocess.run(['no_such_sandbox_cmd_999'])
+except FileNotFoundError:
+    missing = True
+assert missing
+
+timed = False
+try:
+    subprocess.run(['sleep', '5'], timeout=0.1)
+except subprocess.TimeoutExpired:
+    timed = True
+assert timed
+
+# 6. PolicyVfs still denies reading workspace secrets from inside Python subprocess
+sec = subprocess.run(['cat', '/home/agent/workspace/.env'], capture_output=True, text=True)
+assert sec.returncode != 0 and 'topsecret' not in sec.stdout, (sec.returncode, sec.stdout)
+
 res['data']['echoed']
 `,
         },
       });
-      expect(pyRes.isError).not.toBe(true);
+      expect(pyRes.isError, JSON.stringify(pyRes.content)).not.toBe(true);
       expect(JSON.stringify(pyRes.content)).toContain('HELLO-PY');
+      expect(
+        fs.readFileSync(path.join(ws, 'py-sub', 'child.txt'), 'utf8')
+      ).toBe('nested-ok');
 
       // 5. Run WASI 0.3 Bash pipeline (`jq` + `sort`) via `exec`
       step = 'exec_bash_pipeline';

@@ -1,10 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  MontyRuntime,
   NativeWasmEngine,
   PtcReply,
-  QuickJsRuntime,
   WasiHost,
   createNanocell,
   detectOsSandboxDriver,
@@ -593,10 +591,11 @@ export class SandboxSession {
         ? this.cell.snapshot('__nanoneko_auto_commit')
         : null;
 
+    // Route both Monty and QuickJS through `this.nativeEngine` so Rust `CoreExecutor`
+    // supplies the sandboxed `subprocess` runner (sharing `PolicyVfs` and loaded toolboxes).
     const runOnce = async () => {
       if (language === 'py') {
-        const monty = new MontyRuntime(this.cell.host, { nativeVfs });
-        return monty.exec(params.code, {
+        return this.nativeEngine.execPy(this.cell.host, params.code, {
           cwd,
           env,
           timeoutMs,
@@ -607,10 +606,11 @@ export class SandboxSession {
           allowNetwork: netPolicy.allowNetwork,
           networkPolicy: netPolicy as unknown as Record<string, unknown>,
           ptcBus: this.cell.ptcBus,
+          nativeVfs,
+          onAudit: (ev) => this.cell.audit.sink(ev),
         });
       }
-      const qjs = new QuickJsRuntime(this.cell.host, { nativeVfs });
-      return qjs.exec(params.code, {
+      return this.nativeEngine.execJs(this.cell.host, params.code, {
         language,
         cwd,
         env,
@@ -623,6 +623,8 @@ export class SandboxSession {
         allowNetwork: netPolicy.allowNetwork,
         networkPolicy: netPolicy as unknown as Record<string, unknown>,
         ptcBus: this.cell.ptcBus,
+        nativeVfs,
+        onAudit: (ev) => this.cell.audit.sink(ev),
       });
     };
 
