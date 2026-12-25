@@ -1,0 +1,137 @@
+name: Debug linux-arm64 Crash
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose-arm64:
+    name: Diagnose linux-arm64 (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["24", "22"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - name: Install dependencies and build
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm build
+
+      - name: Install gdb and enable core dumps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gdb
+          mkdir -p /tmp/cores
+          sudo sysctl -w kernel.core_pattern=/tmp/cores/core.%e.%p
+          echo "=== host info ==="
+          uname -a
+          getconf PAGE_SIZE
+          lscpu | grep -E "Model name|Architecture|CPU\(s\)|Flags" || true
+          node -v
+
+      - name: Run linux-arm64 crash reproduction matrix with gdb core backtraces
+        shell: bash
+        run: |
+          set +e
+          ulimit -c unlimited
+          NODE_BIN="$(command -v node)"
+
+          dump_cores() {
+            local tag="$1"
+            shopt -s nullglob
+            local cores=(/tmp/cores/core.*)
+            if [[ ${#cores[@]} -eq 0 ]]; then
+              return 0
+            fi
+            for core in "${cores[@]}"; do
+              echo "=== CORE DUMP [$tag]: $core ==="
+              gdb -batch \
+                -ex "bt 30" \
+                -ex "info registers pc lr sp" \
+                -ex "x/8i \$pc" \
+                -ex "thread apply all bt 15" \
+                "$NODE_BIN" "$core" 2>&1 | head -n 220
+              rm -f "$core"
+            done
+          }
+
+          run_matrix() {
+            local label="$1"
+            local count="$2"
+            shift 2
+            local pass=0
+            local fail=0
+            echo ""
+            echo "========================================"
+            echo "MATRIX: $label ($count runs)"
+            echo "========================================"
+            for i in $(seq 1 "$count"); do
+              rm -f /tmp/cores/core.*
+              local t0
+              t0=$(date +%s)
+              timeout 90 "$@" >/tmp/run.out 2>&1
+              local rc=$?
+              local dt=$(( $(date +%s) - t0 ))
+              if [[ $rc -eq 0 ]]; then
+                pass=$((pass + 1))
+                echo "[$label #$i] PASS (${dt}s)"
+              else
+                fail=$((fail + 1))
+                echo "[$label #$i] FAIL rc=$rc (${dt}s)"
+                tail -n 35 /tmp/run.out
+                dump_cores "$label#$i"
+              fi
+            done
+            echo "SUMMARY [$label]: pass=$pass/$count fail=$fail/$count"
+          }
+
+          run_matrix "vitest_forks_default" 5 pnpm vitest run
+          run_matrix "vitest_threads" 5 pnpm vitest run --pool=threads
+          run_matrix "vitest_forks_no_v8_trap" 5 env NODE_OPTIONS="--no-wasm-trap-handler" pnpm vitest run
+          run_matrix "standalone_mcp_and_session" 5 node --input-type=module -e '
+            import * as fs from "node:fs";
+            import * as os from "node:os";
+            import * as path from "node:path";
+            import { createDefaultConfig } from "./dist/config/loader.js";
+            import { SandboxSession } from "./dist/session/sandbox-session.js";
+
+            for (let k = 0; k < 3; k++) {
+              const parent = fs.mkdtempSync(path.join(os.tmpdir(), "arm-solo-"));
+              const ws = path.join(parent, "apps", "web");
+              fs.mkdirSync(ws, { recursive: true });
+              fs.writeFileSync(path.join(ws, "items.json"), JSON.stringify({ items: [3, 1, 2] }));
+              const s = new SandboxSession({
+                sessionId: "solo-" + k,
+                workspacePaths: [ws],
+                config: { ...createDefaultConfig(), workspaceSync: "staged-cow" },
+              });
+              s.mounts.mountHostDirectory(parent, "cow");
+              const jsRes = await s.execPtc({ language: "ts", code: "return 21 * 2;" });
+              if (jsRes.exitCode !== 0) throw new Error("ts failed: " + jsRes.error);
+              const pyRes = await s.execPtc({ language: "py", code: "21 * 2" });
+              if (pyRes.exitCode !== 0) throw new Error("py failed: " + pyRes.error);
+              const sh1 = await s.execShell({ runtime: "bash", script: "printf \"ok\\n\" > ~/workspace/a.txt && cat ~/workspace/a.txt" });
+              if (sh1.exitCode !== 0 || sh1.stdout.trim() !== "ok") throw new Error("sh1 failed");
+              const sh2 = await s.execShell({ runtime: "bash", script: "jq -r \x27.items[]\x27 ~/workspace/items.json | sort -n | tr \x27\\n\x27 \x27,\x27" });
+              if (sh2.exitCode !== 0 || sh2.stdout !== "1,2,3,") throw new Error("sh2 failed: " + sh2.stdout);
+              await s.dispose();
+              fs.rmSync(parent, { recursive: true, force: true });
+            }
+            console.log("standalone 3-session cycle OK");
+          '
