@@ -71,14 +71,20 @@ async function main() {
     entry: { 'session-start': path.join(repoRoot, 'src', 'hooks', 'session-start.ts') },
   });
 
-  // 2. MCP server entrypoint.
+  // 2. Self-contained, zero-external CLI statusLine renderer for fast (<50ms) invocations.
+  await build({
+    ...commonPackOptions,
+    entry: { statusline: path.join(repoRoot, 'src', 'cli', 'statusline-entry.ts') },
+  });
+
+  // 3. MCP server entrypoint.
   await build({
     ...commonPackOptions,
     entry: { 'mcp-server': path.join(repoRoot, 'src', 'server', 'index.ts') },
     deps: pluginDeps,
   });
 
-  // 3. Management CLI entrypoint (`nanoneko-ctl`).
+  // 4. Management CLI entrypoint (`nanoneko-ctl`).
   await build({
     ...commonPackOptions,
     entry: { 'nanoneko-ctl': path.join(repoRoot, 'src', 'cli', 'nanoneko-ctl.ts') },
@@ -86,7 +92,12 @@ async function main() {
   });
 
   // Mark bundled scripts executable on POSIX platforms.
-  for (const script of ['session-start.mjs', 'mcp-server.mjs', 'nanoneko-ctl.mjs']) {
+  for (const script of [
+    'session-start.mjs',
+    'statusline.mjs',
+    'mcp-server.mjs',
+    'nanoneko-ctl.mjs',
+  ]) {
     try {
       fs.chmodSync(path.join(scriptsOutDir, script), 0o755);
     } catch {
