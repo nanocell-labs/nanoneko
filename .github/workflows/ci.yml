@@ -42,6 +42,9 @@ jobs:
       - name: Verify bilingual changelog
         run: pnpm verify:changelog
 
+      - name: Format, lint & type-aware check
+        run: pnpm exec vp check
+
       - name: Typecheck
         run: pnpm typecheck
 

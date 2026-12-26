@@ -122,7 +122,7 @@ agy plugin install ./nanoneko
 
 ### 备选方式：从源码构建与安装
 
-克隆仓库、安装依赖、构建插件并运行测试：
+克隆仓库、安装依赖、构建插件并运行测试（可使用 `pnpm` 或 **Vite+** `vp`）：
 
 ```bash
 git clone https://github.com/nanocell-labs/nanoneko.git
@@ -215,7 +215,7 @@ nanoneko-ctl mcp restore
 
 - **Google Antigravity**（Desktop App 和/或 `agy` CLI）
 - **Node.js `>=24.20.0`**（支持 Node.js 26 LTS 与 24.20+ LTS，默认开启 WebAssembly JSPI 以支持 `unkernel` Wasm-Linux **OS Sandbox**）
-- **pnpm `>=10`**（可选，全局安装也可使用；从源码构建时必需）
+- **pnpm `>=10`** 或 **Vite+（`vp`）**（可选，全局安装也可使用；从源码构建时必需）
 
 ## 许可证
 

@@ -122,7 +122,7 @@ agy plugin install ./nanoneko
 
 ### Alternative: Build & Install from Source
 
-Clone the repository, install dependencies, build the plugin bundle, and run tests:
+Clone the repository, install dependencies, build the plugin bundle, and run tests (using `pnpm` or **Vite+** `vp`):
 
 ```bash
 git clone https://github.com/nanocell-labs/nanoneko.git
@@ -215,7 +215,7 @@ nanoneko-ctl mcp restore
 
 - **Google Antigravity** (Desktop App and/or `agy` CLI)
 - **Node.js `>=24.20.0`** (Node.js 26 LTS or 24.20+ LTS, with WebAssembly JSPI enabled by default for `unkernel` Wasm-Linux **OS Sandbox**)
-- **pnpm `>=10`** (optional for global install; required for building from source)
+- **pnpm `>=10`** or **Vite+ (`vp`)** (optional for global install; required for building from source)
 
 ## License
 

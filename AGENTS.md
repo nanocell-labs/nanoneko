@@ -73,7 +73,7 @@ Use canonical terms from [`GLOSSARY.md`](./GLOSSARY.md) consistently across code
 
 Before considering a change ready to commit:
 
-1. Run `pnpm typecheck`, `pnpm build`, and `pnpm test` (once the package workspace is initialized).
+1. Run `vp check` (or `pnpm exec vp check`), `pnpm typecheck`, `pnpm build`, and `pnpm test`.
 2. Validate the assembled plugin directory with `agy plugin validate --strict ./dist/plugin`.
 3. Confirm all modified text files use UTF-8 (no BOM) and LF line endings.
 4. Keep `GLOSSARY.md`, `docs/adr/`, and any `.zh-CN.md` translations synchronized with architectural or user-facing changes.
