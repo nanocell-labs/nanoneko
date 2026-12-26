@@ -77,3 +77,17 @@ _Avoid_: MCP hijack, MCP shadowing, MCP takeover
 **Handoff Ledger**:
 The persistent record stored outside the plugin installation directory that tracks every active **MCP Handoff** and its pre-handoff configuration state so restoration survives plugin upgrades or uninstallation.
 _Avoid_: Backup file, override cache, state dump
+
+### Observability
+
+**Sandbox Monitor**:
+The read-only observability surface presenting live **Session** runtime state, resource occupancy, and invocation activity across Antigravity desktop and CLI environments.
+_Avoid_: Status capsule, dashboard widget, sidecar panel
+
+**Telemetry Snapshot**:
+An ephemeral, per-process runtime state record published by a live Nanoneko server for cross-process observability without background daemons or open network ports.
+_Avoid_: Metrics dump, heartbeat cache, status log
+
+**Status Line Chain**:
+A reversible wrapper in Antigravity CLI's status line configuration that preserves and delegates to any pre-existing status command while appending Nanoneko's live status output.
+_Avoid_: Statusline override, prompt hook, bar injector
