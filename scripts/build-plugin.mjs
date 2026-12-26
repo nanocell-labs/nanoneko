@@ -2,7 +2,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build } from 'vite-plus/pack';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -43,49 +43,46 @@ async function main() {
   fs.copyFileSync(path.join(repoRoot, 'README.md'), path.join(outDir, 'README.md'));
   fs.mkdirSync(scriptsOutDir, { recursive: true });
 
-  const cjsRequireBanner = [
-    "import { createRequire as __nanonekoCreateRequire } from 'node:module';",
-    'const require = __nanonekoCreateRequire(import.meta.url);',
-  ].join('\n');
+  const commonPackOptions = {
+    outDir: scriptsOutDir,
+    format: 'esm',
+    platform: 'node',
+    target: 'node24',
+    fixedExtension: true,
+    dts: false,
+    sourcemap: false,
+    minify: false,
+    clean: false,
+    config: false,
+    report: false,
+    logLevel: 'warn',
+  };
+
+  // Native `.node` addons and WASI `.wasm` packages remain external (staged into plugin node_modules).
+  const pluginDeps = {
+    neverBundle: [/^@nanocell\//, 'unkernel'],
+    alwaysBundle: [/^@modelcontextprotocol\//, /^zod(?:\/|$)/],
+    onlyBundle: false,
+  };
 
   // 1. Self-contained, zero-external SessionStart hook for minimal synchronous latency.
   await build({
-    entryPoints: [path.join(repoRoot, 'src', 'hooks', 'session-start.ts')],
-    outfile: path.join(scriptsOutDir, 'session-start.mjs'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node24',
-    minify: false,
-    sourcemap: false,
+    ...commonPackOptions,
+    entry: { 'session-start': path.join(repoRoot, 'src', 'hooks', 'session-start.ts') },
   });
 
-  // 2. MCP server entrypoint (native `.node` addons and WASI `.wasm` packages remain external).
+  // 2. MCP server entrypoint.
   await build({
-    entryPoints: [path.join(repoRoot, 'src', 'server', 'index.ts')],
-    outfile: path.join(scriptsOutDir, 'mcp-server.mjs'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node24',
-    banner: { js: cjsRequireBanner },
-    external: ['@nanocell/*', 'unkernel'],
-    minify: false,
-    sourcemap: false,
+    ...commonPackOptions,
+    entry: { 'mcp-server': path.join(repoRoot, 'src', 'server', 'index.ts') },
+    deps: pluginDeps,
   });
 
   // 3. Management CLI entrypoint (`nanoneko-ctl`).
   await build({
-    entryPoints: [path.join(repoRoot, 'src', 'cli', 'nanoneko-ctl.ts')],
-    outfile: path.join(scriptsOutDir, 'nanoneko-ctl.mjs'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node24',
-    banner: { js: cjsRequireBanner },
-    external: ['@nanocell/*', 'unkernel'],
-    minify: false,
-    sourcemap: false,
+    ...commonPackOptions,
+    entry: { 'nanoneko-ctl': path.join(repoRoot, 'src', 'cli', 'nanoneko-ctl.ts') },
+    deps: pluginDeps,
   });
 
   // Mark bundled scripts executable on POSIX platforms.
