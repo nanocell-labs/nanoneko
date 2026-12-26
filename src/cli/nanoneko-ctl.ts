@@ -4,10 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  isOsSandboxPackageAvailable,
-  resolveOsSandboxBackend,
-} from '@nanocell/core';
+import { isOsSandboxPackageAvailable, resolveOsSandboxBackend } from '@nanocell/core';
 import {
   getGlobalAgyMcpConfigPath,
   getHandoffLedgerPath,
@@ -18,10 +15,7 @@ import {
 } from '../config/defaults.js';
 import { loadNanonekoConfig } from '../config/loader.js';
 import { HandoffLedger } from '../federation/handoff-ledger.js';
-import {
-  findRuntimeNodeModules,
-  stageRuntimeDependencies,
-} from './stage-runtime-deps.js';
+import { findRuntimeNodeModules, stageRuntimeDependencies } from './stage-runtime-deps.js';
 
 export interface CliResult {
   readonly exitCode: number;
@@ -36,15 +30,13 @@ export interface CliResult {
 export function formatAutoOsSandboxStatus(
   resolvedBackend: string | null,
   jspiSupported: boolean,
-  pkgInstalled: boolean
+  pkgInstalled: boolean,
 ): string {
   if (resolvedBackend) return resolvedBackend;
   const reasons: string[] = [];
   if (!jspiSupported) reasons.push('JSPI not active on this Node build');
   if (!pkgInstalled) reasons.push('@nanocell/runtime-wasm-os not installed');
-  return reasons.length > 0
-    ? `Core Sandbox only (${reasons.join('; ')})`
-    : 'Core Sandbox only';
+  return reasons.length > 0 ? `Core Sandbox only (${reasons.join('; ')})` : 'Core Sandbox only';
 }
 
 function printHelp(): string {
@@ -98,7 +90,7 @@ function parseFlagValue(args: readonly string[], flag: string): string | undefin
 
 function firstPositionalArg(
   args: readonly string[],
-  valueFlags: ReadonlySet<string>
+  valueFlags: ReadonlySet<string>,
 ): string | undefined {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -118,7 +110,7 @@ export function runNanonekoCtl(
   opts: {
     ledger?: HandoffLedger;
     runAgy?: (args: string[]) => { status: number; stdout: string; stderr: string };
-  } = {}
+  } = {},
 ): CliResult {
   const ledger = opts.ledger ?? new HandoffLedger();
   const runAgy = opts.runAgy ?? runAgyCommand;
@@ -152,7 +144,7 @@ export function runNanonekoCtl(
             ? ['  (none)']
             : entries.map(
                 (e) =>
-                  `  - ${e.serverName} [${e.scope}] disabledInAgy=${e.disabledInAgy} (${e.sourceConfigPath})`
+                  `  - ${e.serverName} [${e.scope}] disabledInAgy=${e.disabledInAgy} (${e.sourceConfigPath})`,
               )),
           `Explicit config.toml MCP servers (${payload.configuredServers.length}): ${
             payload.configuredServers.join(', ') || '(none)'
@@ -167,7 +159,8 @@ export function runNanonekoCtl(
           return {
             exitCode: 1,
             stdout: '',
-            stderr: 'Usage: nanoneko-ctl mcp adopt <server-name> [--workspace <path>] [--disable-agy]\n',
+            stderr:
+              'Usage: nanoneko-ctl mcp adopt <server-name> [--workspace <path>] [--disable-agy]\n',
           };
         }
         const workspaceDir = parseFlagValue(rest, '--workspace');
@@ -212,7 +205,7 @@ export function runNanonekoCtl(
         }
         const hasError = outcomes.some((o) => o.status === 'error');
         const lines = outcomes.map(
-          (o) => `- ${o.serverName}: ${o.status}${o.message ? ` (${o.message})` : ''}`
+          (o) => `- ${o.serverName}: ${o.status}${o.message ? ` (${o.message})` : ''}`,
         );
         return {
           exitCode: hasError ? 1 : 0,
@@ -243,7 +236,7 @@ export function runNanonekoCtl(
       // If `node_modules/@nanocell/core` is absent (e.g. when run via `npx @nanocell/agy-nanoneko install`),
       // stage a self-contained temporary copy with current-platform `@nanocell/*` deps before installing.
       const hasBundledDeps = fs.existsSync(
-        path.join(pluginDir, 'node_modules', '@nanocell', 'core', 'package.json')
+        path.join(pluginDir, 'node_modules', '@nanocell', 'core', 'package.json'),
       );
       if (hasBundledDeps) {
         const res = runAgy(['plugin', 'install', pluginDir]);
@@ -330,7 +323,7 @@ export function runNanonekoCtl(
         `OS Sandbox (auto): ${formatAutoOsSandboxStatus(
           report.resolvedAutoOsBackend,
           report.wasmOsJspiSupported,
-          report.wasmOsPackageInstalled
+          report.wasmOsPackageInstalled,
         )}`,
         `Wasm-Linux JSPI:  supported=${report.wasmOsJspiSupported}, pkgInstalled=${report.wasmOsPackageInstalled}`,
         `Antigravity CLI:  ${report.agyCliAvailable ? report.agyCliVersion : 'not found on PATH'}`,

@@ -138,7 +138,7 @@ export function parseJsonc(raw: string): unknown {
 function makeLedgerEntryKey(
   serverName: string,
   scope: 'global' | 'workspace',
-  sourceConfigPath: string
+  sourceConfigPath: string,
 ): string {
   if (scope === 'global') return serverName;
   return `workspace:${canonicalizePath(sourceConfigPath)}::${serverName}`;
@@ -163,16 +163,16 @@ function readAgyMcpConfig(configPath: string): RawAgyMcpConfig {
 function extractFederatedSpec(
   serverName: string,
   raw: Record<string, unknown>,
-  baseDir?: string
+  baseDir?: string,
 ): FederatedMcpServerSpec {
   if (raw.oauth !== undefined) {
     throw new Error(
-      `Server '${serverName}' uses OAuth managed by Antigravity and is excluded from MCP Handoff.`
+      `Server '${serverName}' uses OAuth managed by Antigravity and is excluded from MCP Handoff.`,
     );
   }
   if (raw.authProviderType === 'google_credentials') {
     throw new Error(
-      `Server '${serverName}' uses Antigravity google_credentials auth and is excluded from MCP Handoff.`
+      `Server '${serverName}' uses Antigravity google_credentials auth and is excluded from MCP Handoff.`,
     );
   }
 
@@ -236,7 +236,7 @@ function extractFederatedSpec(
   }
 
   throw new Error(
-    `Server '${serverName}' declares neither 'command' nor 'serverUrl'/'url' and cannot be adopted.`
+    `Server '${serverName}' declares neither 'command' nor 'serverUrl'/'url' and cannot be adopted.`,
   );
 }
 
@@ -252,7 +252,7 @@ export class HandoffLedger {
   constructor(opts: { ledgerPath?: string; globalAgyMcpConfigPath?: string } = {}) {
     this.ledgerPath = path.resolve(opts.ledgerPath ?? getHandoffLedgerPath());
     this.globalAgyMcpConfigPath = path.resolve(
-      opts.globalAgyMcpConfigPath ?? getGlobalAgyMcpConfigPath()
+      opts.globalAgyMcpConfigPath ?? getGlobalAgyMcpConfigPath(),
     );
   }
 
@@ -267,7 +267,7 @@ export class HandoffLedger {
       throw new Error(
         `Failed to parse Handoff Ledger at '${this.ledgerPath}': ${
           err instanceof Error ? err.message : String(err)
-        }. Repair or inspect the file before modifying handoff state.`
+        }. Repair or inspect the file before modifying handoff state.`,
       );
     }
     if (
@@ -277,7 +277,7 @@ export class HandoffLedger {
       Array.isArray(parsed.entries)
     ) {
       throw new Error(
-        `Unsupported or corrupt Handoff Ledger format at '${this.ledgerPath}' (expected version 1).`
+        `Unsupported or corrupt Handoff Ledger format at '${this.ledgerPath}' (expected version 1).`,
       );
     }
     return { version: 1, entries: { ...parsed.entries } };
@@ -287,7 +287,7 @@ export class HandoffLedger {
     return Object.values(this.readLedger().entries).sort(
       (a, b) =>
         a.serverName.localeCompare(b.serverName) ||
-        a.sourceConfigPath.localeCompare(b.sourceConfigPath)
+        a.sourceConfigPath.localeCompare(b.sourceConfigPath),
     );
   }
 
@@ -329,7 +329,11 @@ export class HandoffLedger {
     if (!serverName) {
       throw new Error('Server name is required');
     }
-    if (serverName === 'nanoneko' || serverName === 'nanoneko_sandbox' || serverName === 'sandbox') {
+    if (
+      serverName === 'nanoneko' ||
+      serverName === 'nanoneko_sandbox' ||
+      serverName === 'sandbox'
+    ) {
       throw new Error(`Cannot adopt nanoneko's own MCP server '${serverName}'`);
     }
 
@@ -338,7 +342,7 @@ export class HandoffLedger {
       opts.sourceConfigPath ??
         (opts.workspaceDir
           ? getWorkspaceAgyMcpConfigPath(opts.workspaceDir)
-          : this.globalAgyMcpConfigPath)
+          : this.globalAgyMcpConfigPath),
     );
 
     const agyCfg = readAgyMcpConfig(sourceConfigPath);
@@ -351,7 +355,7 @@ export class HandoffLedger {
     const spec = extractFederatedSpec(
       serverName,
       rawServer,
-      opts.workspaceDir ? path.resolve(opts.workspaceDir) : undefined
+      opts.workspaceDir ? path.resolve(opts.workspaceDir) : undefined,
     );
     const ledger = this.readLedger();
     const entryKey = makeLedgerEntryKey(serverName, scope, sourceConfigPath);

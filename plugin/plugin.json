@@ -17,11 +17,5 @@
   "homepage": "https://github.com/nanocell-labs/nanoneko#readme",
   "repository": "https://github.com/nanocell-labs/nanoneko",
   "license": "MIT",
-  "keywords": [
-    "sandbox",
-    "ptc",
-    "nanocell",
-    "wasi",
-    "mcp"
-  ]
+  "keywords": ["sandbox", "ptc", "nanocell", "wasi", "mcp"]
 }

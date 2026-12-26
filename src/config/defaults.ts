@@ -18,11 +18,7 @@ export const DEFAULT_TMP_MAX_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_TMP_MAX_NODES = 4096;
 
 /** Allowed template dotenv filenames that remain readable inside mounted workspaces. */
-export const ALLOWED_DOTENV_TEMPLATES = new Set([
-  '.env.example',
-  '.env.sample',
-  '.env.template',
-]);
+export const ALLOWED_DOTENV_TEMPLATES = new Set(['.env.example', '.env.sample', '.env.template']);
 
 /** Common dotenv filenames always denied at workspace roots even before file creation. */
 export const STATIC_WORKSPACE_SECRET_FILES: readonly string[] = [
@@ -89,10 +85,7 @@ export function getWorkspaceAgyMcpConfigPath(workspaceDir: string): string {
  * Sensitive host paths that are permanently hard-denied and can never be approved
  * via Mount Grants or MCP Elicitation.
  */
-export function getDefaultHardDenyHostPaths(
-  env = process.env,
-  homeDir = os.homedir()
-): string[] {
+export function getDefaultHardDenyHostPaths(env = process.env, homeDir = os.homedir()): string[] {
   return [
     path.join(homeDir, '.ssh'),
     path.join(homeDir, '.gnupg'),

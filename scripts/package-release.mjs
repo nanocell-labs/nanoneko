@@ -36,9 +36,9 @@ function crc32(buf) {
 function collectFiles(rootDir) {
   const entries = [];
   function walk(dir, relPrefix) {
-    const items = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name)
-    );
+    const items = fs
+      .readdirSync(dir, { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name));
     for (const item of items) {
       const abs = path.join(dir, item.name);
       const rel = relPrefix ? `${relPrefix}/${item.name}` : item.name;
@@ -58,12 +58,9 @@ function collectFiles(rootDir) {
 
 function toDosTimeDate(date) {
   const year = Math.max(1980, date.getUTCFullYear());
-  const dosDate =
-    ((year - 1980) << 9) | ((date.getUTCMonth() + 1) << 5) | date.getUTCDate();
+  const dosDate = ((year - 1980) << 9) | ((date.getUTCMonth() + 1) << 5) | date.getUTCDate();
   const dosTime =
-    (date.getUTCHours() << 11) |
-    (date.getUTCMinutes() << 5) |
-    Math.floor(date.getUTCSeconds() / 2);
+    (date.getUTCHours() << 11) | (date.getUTCMinutes() << 5) | Math.floor(date.getUTCSeconds() / 2);
   return { dosTime, dosDate };
 }
 
@@ -163,7 +160,9 @@ function main() {
     const outFile = path.resolve(parseFlag(argv, '--out') ?? path.join(absDir, 'SHA256SUMS.txt'));
     const targets = fs
       .readdirSync(absDir)
-      .filter((name) => name !== path.basename(outFile) && fs.statSync(path.join(absDir, name)).isFile())
+      .filter(
+        (name) => name !== path.basename(outFile) && fs.statSync(path.join(absDir, name)).isFile(),
+      )
       .sort();
     const lines = targets.map((name) => `${sha256File(path.join(absDir, name))}  ${name}`);
     fs.writeFileSync(outFile, `${lines.join('\n')}\n`, 'utf8');
@@ -174,15 +173,19 @@ function main() {
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   const version = parseFlag(argv, '--version') ?? pkg.version;
   const platformTag = parseFlag(argv, '--platform') ?? `${process.platform}-${process.arch}`;
-  const pluginDir = path.resolve(parseFlag(argv, '--plugin-dir') ?? path.join(repoRoot, 'dist', 'plugin'));
-  const outDir = path.resolve(parseFlag(argv, '--out-dir') ?? path.join(repoRoot, 'dist', 'release'));
+  const pluginDir = path.resolve(
+    parseFlag(argv, '--plugin-dir') ?? path.join(repoRoot, 'dist', 'plugin'),
+  );
+  const outDir = path.resolve(
+    parseFlag(argv, '--out-dir') ?? path.join(repoRoot, 'dist', 'release'),
+  );
 
   if (!fs.existsSync(path.join(pluginDir, 'plugin.json'))) {
     throw new Error(`Built plugin directory not found: ${pluginDir} (run pnpm build first)`);
   }
   if (!fs.existsSync(path.join(pluginDir, 'node_modules', '@nanocell', 'core', 'package.json'))) {
     throw new Error(
-      `Staged runtime dependencies missing under ${pluginDir}/node_modules (build without --no-stage-deps)`
+      `Staged runtime dependencies missing under ${pluginDir}/node_modules (build without --no-stage-deps)`,
     );
   }
 
@@ -192,7 +195,7 @@ function main() {
   const digest = sha256File(zipPath);
   const sizeMiB = (byteLength / (1024 * 1024)).toFixed(2);
   process.stdout.write(
-    `Packaged ${zipPath} (${fileCount} files, ${sizeMiB} MiB, sha256=${digest})\n`
+    `Packaged ${zipPath} (${fileCount} files, ${sizeMiB} MiB, sha256=${digest})\n`,
   );
 }
 

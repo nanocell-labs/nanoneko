@@ -54,7 +54,7 @@
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "build:ts": "tsc -p tsconfig.json",
+    "build:ts": "tsc -p tsconfig.build.json",
     "build:plugin": "node scripts/build-plugin.mjs",
     "build:plugin:lean": "node scripts/build-plugin.mjs --no-stage-deps",
     "build": "pnpm build:ts && pnpm build:plugin",
@@ -64,7 +64,8 @@
     "version:check": "node scripts/set-version.mjs --check",
     "verify:changelog": "node scripts/extract-changelog.mjs --allow-unreleased --verify-only",
     "verify:encoding": "node scripts/check-encoding.mjs",
-    "test": "vitest run",
+    "verify": "vp check && pnpm version:check && pnpm verify:encoding && pnpm verify:changelog",
+    "test": "vp test run",
     "validate:plugin": "agy plugin validate --strict ./dist/plugin"
   },
   "dependencies": {
@@ -78,7 +79,6 @@
     "@types/node": "^24.0.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.8.2",
-    "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vite-plus": "catalog:"
   }
 }

@@ -21,7 +21,12 @@ const BLOCKED_DOMAIN_PATTERNS: readonly RegExp[] = [
 ];
 
 export function normalizeDomainRule(raw: string): string {
-  const cleaned = raw.trim().replace(/^https?:\/\//i, '').split('/')[0]?.split(':')[0] ?? '';
+  const cleaned =
+    raw
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .split('/')[0]
+      ?.split(':')[0] ?? '';
   return cleaned.replace(/\.+$/, '').toLowerCase();
 }
 
@@ -127,7 +132,7 @@ export class SessionNetworkPolicy {
   /** Build the concrete Nanocell `NetworkPolicy` payload for the current Session mode. */
   toNanocellPolicy(): NanocellNetworkPolicyPayload {
     const allowDomains = Array.from(
-      new Set([...this.baseAllowDomains, ...this.sessionGrantedDomains])
+      new Set([...this.baseAllowDomains, ...this.sessionGrantedDomains]),
     ).sort();
     const denyDomains = Array.from(this.denyDomains).sort();
     const allowCidrs = Array.from(this.allowCidrs).sort();

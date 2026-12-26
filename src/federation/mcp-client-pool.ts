@@ -1,11 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {
-  PtcReply,
-  type PtcMcpToolDefinition,
-  type PtcToolResponse,
-} from '@nanocell/core';
+import { PtcReply, type PtcMcpToolDefinition, type PtcToolResponse } from '@nanocell/core';
 import type { FederatedMcpServerSpec } from '../config/schema.js';
 
 export interface ConnectedMcpServer {
@@ -40,7 +36,7 @@ export function makeMcpPoolKey(serverName: string, spec: FederatedMcpServerSpec)
 
 function filterTools(
   tools: PtcMcpToolDefinition[],
-  spec: FederatedMcpServerSpec
+  spec: FederatedMcpServerSpec,
 ): PtcMcpToolDefinition[] {
   let filtered = tools;
   if (spec.enabledTools && spec.enabledTools.length > 0) {
@@ -139,11 +135,9 @@ export class McpClientPool {
 
     // Connect missing servers in parallel with isolated failure handling.
     const toConnect = Array.from(desired.values()).filter(
-      (entry) => !this.active.has(makeMcpPoolKey(entry.serverName, entry.spec))
+      (entry) => !this.active.has(makeMcpPoolKey(entry.serverName, entry.spec)),
     );
-    await Promise.all(
-      toConnect.map((entry) => this.connectServer(entry.serverName, entry.spec))
-    );
+    await Promise.all(toConnect.map((entry) => this.connectServer(entry.serverName, entry.spec)));
   }
 
   async connectServer(serverName: string, spec: FederatedMcpServerSpec): Promise<void> {
@@ -160,7 +154,7 @@ export class McpClientPool {
     const task = (async () => {
       const client = new Client(
         { name: 'nanoneko-federation', version: '0.1.1' },
-        { capabilities: {} }
+        { capabilities: {} },
       );
 
       let transport: StdioClientTransport | StreamableHTTPClientTransport;
@@ -317,7 +311,7 @@ export class McpClientPool {
     toolName: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
-    spec?: FederatedMcpServerSpec
+    spec?: FederatedMcpServerSpec,
   ): Promise<PtcToolResponse> {
     const poolKey = spec ? makeMcpPoolKey(serverName, spec) : undefined;
     const handle = poolKey
@@ -331,7 +325,7 @@ export class McpClientPool {
       return PtcReply.error(
         errInfo
           ? `Federated MCP server '${serverName}' is unavailable: ${errInfo.error}`
-          : `Federated MCP server '${serverName}' is not connected`
+          : `Federated MCP server '${serverName}' is not connected`,
       );
     }
 
@@ -346,14 +340,14 @@ export class McpClientPool {
         {
           signal,
           timeout: timeoutMs,
-        }
+        },
       );
       return mapMcpToolResultToPtcReply(
         res as {
           content?: unknown;
           structuredContent?: unknown;
           isError?: unknown;
-        }
+        },
       );
     } catch (err) {
       return PtcReply.error(err instanceof Error ? err.message : String(err));

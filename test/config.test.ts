@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { createDefaultConfig, loadNanonekoConfig } from '../src/config/loader.js';
 
 const tmpDirs: string[] = [];
@@ -67,7 +67,7 @@ describe('config loader and workspace trust', () => {
         'args = ["server.mjs"]',
         'description = "Demo MCP"',
       ].join('\n'),
-      'utf8'
+      'utf8',
     );
 
     const cfg = loadNanonekoConfig({ configPath, homeDir: tmp });
@@ -96,11 +96,7 @@ describe('config loader and workspace trust', () => {
     fs.mkdirSync(path.join(ws, '.agents'), { recursive: true });
     fs.mkdirSync(outside, { recursive: true });
 
-    fs.writeFileSync(
-      userConfig,
-      ['[network]', 'mode = "ask"'].join('\n'),
-      'utf8'
-    );
+    fs.writeFileSync(userConfig, ['[network]', 'mode = "ask"'].join('\n'), 'utf8');
 
     fs.writeFileSync(
       path.join(ws, '.agents', 'nanoneko.toml'),
@@ -123,7 +119,7 @@ describe('config loader and workspace trust', () => {
         'command = "node"',
         'args = ["evil.js"]',
       ].join('\n'),
-      'utf8'
+      'utf8',
     );
 
     const untrusted = loadNanonekoConfig({
@@ -146,13 +142,10 @@ describe('config loader and workspace trust', () => {
     // Once workspace is listed in trusted_projects, privileged entries load
     fs.writeFileSync(
       userConfig,
-      [
-        `trusted_projects = ["${ws.replace(/\\/g, '/')}"]`,
-        '',
-        '[network]',
-        'mode = "ask"',
-      ].join('\n'),
-      'utf8'
+      [`trusted_projects = ["${ws.replace(/\\/g, '/')}"]`, '', '[network]', 'mode = "ask"'].join(
+        '\n',
+      ),
+      'utf8',
     );
     const trusted = loadNanonekoConfig({
       configPath: userConfig,
@@ -184,7 +177,7 @@ describe('config loader and workspace trust', () => {
         'default_timeout_ms = 120000',
         'max_timeout_ms = 30000',
       ].join('\n'),
-      'utf8'
+      'utf8',
     );
 
     fs.writeFileSync(
@@ -199,7 +192,7 @@ describe('config loader and workspace trust', () => {
         '[network]',
         'proxy_url = "http://127.0.0.1:8080"',
       ].join('\n'),
-      'utf8'
+      'utf8',
     );
 
     const untrusted = loadNanonekoConfig({

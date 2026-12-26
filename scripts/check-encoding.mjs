@@ -105,12 +105,12 @@ function main() {
 
   if (failures.length > 0) {
     process.stderr.write(
-      `[check-encoding] Failed (${failures.length} file(s)):\n${failures.map((f) => `  - ${f}`).join('\n')}\n`
+      `[check-encoding] Failed (${failures.length} file(s)):\n${failures.map((f) => `  - ${f}`).join('\n')}\n`,
     );
     process.exit(1);
   }
   process.stdout.write(
-    `[check-encoding] OK: verified ${checked} text file(s) (UTF-8 no BOM, LF, trailing newline)\n`
+    `[check-encoding] OK: verified ${checked} text file(s) (UTF-8 no BOM, LF, trailing newline)\n`,
   );
 }
 

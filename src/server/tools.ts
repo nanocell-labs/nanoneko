@@ -56,7 +56,8 @@ export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
         },
         atomic: {
           type: 'boolean',
-          description: 'Snapshot VFS before execution and roll back automatically on error/timeout.',
+          description:
+            'Snapshot VFS before execution and roll back automatically on error/timeout.',
         },
         env: {
           type: 'object',
@@ -147,7 +148,8 @@ export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
         },
         namespace: {
           type: 'string',
-          description: 'Target PTC namespace (required for "list", optional filter for "search" / "stubs").',
+          description:
+            'Target PTC namespace (required for "list", optional filter for "search" / "stubs").',
         },
         query: {
           type: 'string',
@@ -160,7 +162,8 @@ export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
         },
         full: {
           type: 'boolean',
-          description: 'When action is "all", expand every namespace without progressive truncation.',
+          description:
+            'When action is "all", expand every namespace without progressive truncation.',
         },
         limit: {
           type: 'number',
@@ -359,7 +362,7 @@ function formatExecText(params: {
   }
   if (params.blockedDomains && params.blockedDomains.length > 0) {
     lines.push(
-      `Blocked domains: ${params.blockedDomains.join(', ')} (re-run with requestNetworkDomains or adjust Network Policy Mode)`
+      `Blocked domains: ${params.blockedDomains.join(', ')} (re-run with requestNetworkDomains or adjust Network Policy Mode)`,
     );
   }
   return lines.join('\n');
@@ -494,7 +497,7 @@ async function handlePtcDiscoverTool({
       .map((spec) => {
         const effNs = spec.namespace ?? (spec.preset ? 'preset' : 'default');
         const haystack = `${effNs} ${spec.name} ${spec.description ?? ''} ${JSON.stringify(
-          spec.parameters ?? {}
+          spec.parameters ?? {},
         )}`.toLowerCase();
         let score = 0;
         for (const tok of tokens) {
@@ -514,7 +517,7 @@ async function handlePtcDiscoverTool({
         : scored
             .map(
               (m) =>
-                `- ptc.${m.namespace}.${m.spec.name}: ${m.spec.description || '(no description)'}`
+                `- ptc.${m.namespace}.${m.spec.name}: ${m.spec.description || '(no description)'}`,
             )
             .join('\n');
 
@@ -544,7 +547,7 @@ async function handlePtcDiscoverTool({
     });
   }
   return errResult(
-    `Invalid ptc_discover action '${String(action)}' (expected 'all' | 'list' | 'search' | 'stubs').`
+    `Invalid ptc_discover action '${String(action)}' (expected 'all' | 'list' | 'search' | 'stubs').`,
   );
 }
 
@@ -571,7 +574,7 @@ async function handleSnapshotTool({
         : snapshots
             .map(
               (s) =>
-                `- ${s.id}${s.name ? ` (${s.name})` : ''} @ ${new Date(s.createdAt).toISOString()}`
+                `- ${s.id}${s.name ? ` (${s.name})` : ''} @ ${new Date(s.createdAt).toISOString()}`,
             )
             .join('\n');
     return okResult(summary, { sessionId: session.sessionId, snapshots });
@@ -583,7 +586,7 @@ async function handleSnapshotTool({
       totalChanges === 0
         ? ['No staged Copy-on-Write changes.']
         : groups.flatMap((g) =>
-            g.diffs.map((d) => `[${g.guestPath}] ${d.kind.toUpperCase()} ${d.path}`)
+            g.diffs.map((d) => `[${g.guestPath}] ${d.kind.toUpperCase()} ${d.path}`),
           );
     return okResult(lines.join('\n'), {
       sessionId: session.sessionId,
@@ -604,7 +607,7 @@ async function handleSnapshotTool({
     const res = session.commitOverlay(optString(args.guestPath));
     return okResult(
       `Committed overlay changes to host: +${res.added} added, ~${res.modified} modified, -${res.deleted} deleted.`,
-      { sessionId: session.sessionId, commit: res }
+      { sessionId: session.sessionId, commit: res },
     );
   }
   if (action === 'discard') {
@@ -615,7 +618,7 @@ async function handleSnapshotTool({
     });
   }
   return errResult(
-    `Invalid snapshot action '${String(action)}' (expected 'create' | 'list' | 'diff' | 'rollback' | 'commit' | 'discard').`
+    `Invalid snapshot action '${String(action)}' (expected 'create' | 'list' | 'diff' | 'rollback' | 'commit' | 'discard').`,
   );
 }
 
@@ -631,7 +634,7 @@ async function handleMountTool({
   if (action === 'list') {
     const info = session.info();
     const lines = info.mounts.map(
-      (m) => `- ${m.guestPath} [${m.kind}, ${m.mode}]${m.hostDir ? ` <- ${m.hostDir}` : ''}`
+      (m) => `- ${m.guestPath} [${m.kind}, ${m.mode}]${m.hostDir ? ` <- ${m.hostDir}` : ''}`,
     );
     if (info.shadowAliases.length > 0) {
       lines.push('Shadow Alias Mounts (Single-Overlay):');
@@ -662,14 +665,14 @@ async function handleMountTool({
     if (!outcome.granted) {
       return errResult(
         `Mount request denied for '${outcome.hostDir}': ${outcome.reason ?? 'denied'}`,
-        { sessionId: session.sessionId, ...outcome }
+        { sessionId: session.sessionId, ...outcome },
       );
     }
     return okResult(
       `Mounted '${outcome.hostDir}' at '${outcome.guestPath}' (${outcome.mode}${
         outcome.reused ? ', reused' : ''
       }${outcome.upgraded ? ', upgraded ro->cow' : ''}).`,
-      { sessionId: session.sessionId, ...outcome }
+      { sessionId: session.sessionId, ...outcome },
     );
   }
 
@@ -680,7 +683,7 @@ async function handleMountTool({
     if (!removed) {
       return errResult(
         `Could not unmount '${hostDir}' (not found, or protected Workspace / /tmp mount).`,
-        { sessionId: session.sessionId, unmounted: false }
+        { sessionId: session.sessionId, unmounted: false },
       );
     }
     return okResult(`Unmounted extra host mount '${hostDir}'.`, {
@@ -691,7 +694,7 @@ async function handleMountTool({
   }
 
   return errResult(
-    `Invalid mount action '${String(action)}' (expected 'list' | 'request' | 'unmount').`
+    `Invalid mount action '${String(action)}' (expected 'list' | 'request' | 'unmount').`,
   );
 }
 
@@ -712,7 +715,7 @@ async function handleSessionTool({
         ? ['  (none)']
         : entries.map(
             (e) =>
-              `  - ${e.serverName} (${e.scope}, disabledInAgy=${e.disabledInAgy}) <- ${e.sourceConfigPath}`
+              `  - ${e.serverName} (${e.scope}, disabledInAgy=${e.disabledInAgy}) <- ${e.sourceConfigPath}`,
           )),
       `Federated MCP connections (${servers.length}):`,
       ...(servers.length === 0
@@ -721,7 +724,7 @@ async function handleSessionTool({
             (s) =>
               `  - ${s.serverName}: ${s.status} (${s.tools.length} tool(s))${
                 s.error ? ` — ${s.error}` : ''
-              }`
+              }`,
           )),
     ];
     return okResult(lines.join('\n'), {
@@ -753,7 +756,7 @@ async function handleSessionTool({
       osBackend !== 'off'
     ) {
       return errResult(
-        `Invalid osBackend '${String(osBackend)}' (expected 'auto' | 'native' | 'wasm-os' | 'off').`
+        `Invalid osBackend '${String(osBackend)}' (expected 'auto' | 'native' | 'wasm-os' | 'off').`,
       );
     }
     const rebuilt = await ctx.sessions.resetSession({
@@ -763,7 +766,7 @@ async function handleSessionTool({
     const info = rebuilt.info();
     return okResult(
       `Updated OS Sandbox backend for session '${info.sessionId}' to '${osBackend}' (available=${info.osSandbox.available}).`,
-      { session: info }
+      { session: info },
     );
   }
 
@@ -794,13 +797,13 @@ async function handleSessionTool({
     const syncMode = optString(args.syncMode);
     if (syncMode !== 'auto-commit' && syncMode !== 'staged-cow') {
       return errResult(
-        `Invalid syncMode '${String(syncMode)}' (expected 'auto-commit' | 'staged-cow').`
+        `Invalid syncMode '${String(syncMode)}' (expected 'auto-commit' | 'staged-cow').`,
       );
     }
     session.setWorkspaceSyncMode(syncMode as WorkspaceSyncMode);
     return okResult(
       `Workspace Sync Mode for session '${session.sessionId}' set to '${syncMode}'.`,
-      { sessionId: session.sessionId, workspaceSync: syncMode }
+      { sessionId: session.sessionId, workspaceSync: syncMode },
     );
   }
 
@@ -813,18 +816,18 @@ async function handleSessionTool({
       networkMode !== 'deny'
     ) {
       return errResult(
-        `Invalid networkMode '${String(networkMode)}' (expected 'allow' | 'ask' | 'bypass' | 'deny').`
+        `Invalid networkMode '${String(networkMode)}' (expected 'allow' | 'ask' | 'bypass' | 'deny').`,
       );
     }
     session.network.setMode(networkMode as NetworkPolicyMode);
     return okResult(
       `Network Policy Mode for session '${session.sessionId}' set to '${networkMode}'.`,
-      { sessionId: session.sessionId, networkMode }
+      { sessionId: session.sessionId, networkMode },
     );
   }
 
   return errResult(
-    `Invalid session action '${String(action)}' (expected 'info' | 'reset' | 'set_sync_mode' | 'set_network_mode' | 'set_os_backend' | 'handoff_status').`
+    `Invalid session action '${String(action)}' (expected 'info' | 'reset' | 'set_sync_mode' | 'set_network_mode' | 'set_os_backend' | 'handoff_status').`,
   );
 }
 
@@ -841,7 +844,7 @@ export async function dispatchNanonekoTool(
   ctx: ToolDispatchContext,
   toolName: string,
   rawArgs: unknown,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<ToolCallOutput> {
   const args = asRecord(rawArgs);
   const sessionReq = {

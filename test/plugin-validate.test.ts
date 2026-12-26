@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 describe('Antigravity plugin bundle validation', () => {
   it('passes `agy plugin validate --strict ./dist/plugin` with zero errors or warnings', () => {

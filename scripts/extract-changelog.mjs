@@ -51,7 +51,7 @@ for (let i = 0; i < argv.length; i++) {
     githubOutput = argv[++i];
   } else if (arg === '-h' || arg === '--help') {
     process.stdout.write(
-      'Usage: node scripts/extract-changelog.mjs [--version <semver>] [--changelog <path>] [--changelog-zh <path>] [--no-zh] [--out <path>] [--allow-unreleased] [--verify-only] [--github-output <path>]\n'
+      'Usage: node scripts/extract-changelog.mjs [--version <semver>] [--changelog <path>] [--changelog-zh <path>] [--no-zh] [--out <path>] [--allow-unreleased] [--verify-only] [--github-output <path>]\n',
     );
     process.exit(0);
   } else {
@@ -116,7 +116,7 @@ function extractFromFile(filePath, targetVersion, allowFallback) {
   process.stderr.write(
     `[extract-changelog] No non-empty release notes found for version '${targetVersion}'` +
       (allowFallback ? " (or '[Unreleased]')" : '') +
-      ` in ${path.relative(repoRoot, filePath)}. Available sections: ${available}\n`
+      ` in ${path.relative(repoRoot, filePath)}. Available sections: ${available}\n`,
   );
   process.exit(1);
 }
@@ -149,7 +149,7 @@ if (verifyOnly) {
   process.stdout.write(
     `[extract-changelog] OK: version=${version} source=${en.source}` +
       (zh ? ` source_zh=${zh.source}` : ' zh=disabled') +
-      ` has_breaking=${hasBreaking} (${notes.length} bytes)\n`
+      ` has_breaking=${hasBreaking} (${notes.length} bytes)\n`,
   );
   process.exit(0);
 }
@@ -160,7 +160,7 @@ if (outPath) {
   process.stdout.write(
     `[extract-changelog] Wrote ${path.relative(repoRoot, outPath)} (version=${version}, source=${en.source}` +
       (zh ? `, source_zh=${zh.source}` : '') +
-      `, has_breaking=${hasBreaking})\n`
+      `, has_breaking=${hasBreaking})\n`,
   );
 } else {
   process.stdout.write(notes);

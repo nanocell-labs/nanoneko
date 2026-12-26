@@ -12,3 +12,8 @@ minimumReleaseAgeExclude:
   - '@nanocell/toolbox@0.3.1'
   - '@nanocell/vfs@0.3.1'
   - '@nanocell/wasi-host@0.3.1'
+catalog:
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vite-plus: 1.12.0
+overrides:
+  vite@*: 'catalog:'

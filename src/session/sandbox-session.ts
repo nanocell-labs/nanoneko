@@ -49,9 +49,7 @@ import type {
 import { SingleOverlayMountManager, type MountDirectoryResult } from './mount-manager.js';
 import { SessionNetworkPolicy, extractBlockedDomains } from './network-policy.js';
 
-export type MountApprovalPrompt = (
-  request: HostAccessRequest
-) => Promise<HostAccessDecision>;
+export type MountApprovalPrompt = (request: HostAccessRequest) => Promise<HostAccessDecision>;
 
 export type NetworkDomainApprovalPrompt = (params: {
   sessionId: string;
@@ -155,7 +153,11 @@ function isOsBackendUsable(cfg: NanonekoConfig['os']): boolean {
   if (cfg.backend === 'wasm-os' && !isWasmOsJspiSupported()) {
     return false;
   }
-  if (cfg.backend === 'auto' && detectOsSandboxDriver('auto') === null && !isWasmOsJspiSupported()) {
+  if (
+    cfg.backend === 'auto' &&
+    detectOsSandboxDriver('auto') === null &&
+    !isWasmOsJspiSupported()
+  ) {
     return false;
   }
   return resolveOsSandboxBackend(cfg.backend) !== null;
@@ -267,7 +269,7 @@ export class SandboxSession {
       new Set([
         ...getDefaultHardDenyHostPaths(opts.env, opts.homeDir),
         ...opts.config.extraHardDenyHostPaths,
-      ])
+      ]),
     );
 
     // Use a dedicated NativeWasmEngine when optional WASI toolboxes are enabled so
@@ -382,7 +384,7 @@ export class SandboxSession {
           process.stderr.write(
             `[nanoneko] optional toolbox '${name}' unavailable: ${
               err instanceof Error ? err.message : String(err)
-            }\n`
+            }\n`,
           );
         }
       }
@@ -499,7 +501,7 @@ export class SandboxSession {
     const grantedMode: HostMountMode = decision.grantedAccess === 'write' ? 'cow' : 'ro';
     const mountRes: MountDirectoryResult = this.mounts.mountHostDirectory(
       decision.grantDir,
-      grantedMode
+      grantedMode,
     );
     this.syncLivePolicy();
 
@@ -527,7 +529,7 @@ export class SandboxSession {
 
   async ensureNetworkDomainsApproved(
     domains: readonly string[],
-    reason: string
+    reason: string,
   ): Promise<{ approved: boolean; approvedDomains: readonly string[] }> {
     this.assertActive();
     if (domains.length === 0) return { approved: true, approvedDomains: [] };
@@ -574,7 +576,7 @@ export class SandboxSession {
     if (params.requestNetworkDomains && params.requestNetworkDomains.length > 0) {
       await this.ensureNetworkDomainsApproved(
         params.requestNetworkDomains,
-        `PTC script requested outbound network access to: ${params.requestNetworkDomains.join(', ')}`
+        `PTC script requested outbound network access to: ${params.requestNetworkDomains.join(', ')}`,
       );
     }
 
@@ -585,13 +587,11 @@ export class SandboxSession {
     const env: Record<string, string> = {
       HOME: DEFAULT_AGENT_HOME,
       TMPDIR: DEFAULT_TMP_MOUNT,
-      ...(params.env ?? {}),
+      ...params.env,
     };
 
     const autoSnap =
-      this.workspaceSync === 'auto-commit'
-        ? this.cell.snapshot('__nanoneko_auto_commit')
-        : null;
+      this.workspaceSync === 'auto-commit' ? this.cell.snapshot('__nanoneko_auto_commit') : null;
 
     // Route both Monty and QuickJS through `this.nativeEngine` so Rust `CoreExecutor`
     // supplies the sandboxed `subprocess` runner (sharing `PolicyVfs` and loaded toolboxes).
@@ -643,7 +643,7 @@ export class SandboxSession {
       ) {
         const approval = await this.ensureNetworkDomainsApproved(
           blockedDomains,
-          `PTC script attempted outbound access to blocked domain(s): ${blockedDomains.join(', ')}`
+          `PTC script attempted outbound access to blocked domain(s): ${blockedDomains.join(', ')}`,
         );
         if (approval.approved && approval.approvedDomains.length > 0) {
           const refreshedNet = this.network.toNanocellPolicy();
@@ -710,7 +710,7 @@ export class SandboxSession {
     if (params.requestNetworkDomains && params.requestNetworkDomains.length > 0) {
       await this.ensureNetworkDomainsApproved(
         params.requestNetworkDomains,
-        `Shell script requested outbound network access to: ${params.requestNetworkDomains.join(', ')}`
+        `Shell script requested outbound network access to: ${params.requestNetworkDomains.join(', ')}`,
       );
     }
 
@@ -721,7 +721,7 @@ export class SandboxSession {
     if (requested === 'os' && osNetworkConflict) {
       throw new Error(
         `OS Sandbox is already booted with networking enabled while Network Policy Mode is 'deny'. ` +
-          `Call session(action: "reset") to restart the OS Sandbox offline.`
+          `Call session(action: "reset") to restart the OS Sandbox offline.`,
       );
     }
 
@@ -732,7 +732,7 @@ export class SandboxSession {
       HOME: DEFAULT_AGENT_HOME,
       TMPDIR: DEFAULT_TMP_MOUNT,
       PATH: '/bin:/usr/bin',
-      ...(params.env ?? {}),
+      ...params.env,
     };
 
     const selected = selectShellRuntime(params.script, requested, {
@@ -741,9 +741,7 @@ export class SandboxSession {
 
     const scopedView = this.syncLivePolicy();
     const autoSnap =
-      this.workspaceSync === 'auto-commit'
-        ? this.cell.snapshot('__nanoneko_auto_commit')
-        : null;
+      this.workspaceSync === 'auto-commit' ? this.cell.snapshot('__nanoneko_auto_commit') : null;
 
     try {
       if (selected === 'os') {
@@ -761,16 +759,16 @@ export class SandboxSession {
         let exitCode = osRes.exitCode;
         let stderr = osRes.stderr;
         let rolledBack =
-          params.atomic === true &&
-          params.rollbackOnNonZeroExit === true &&
-          osRes.exitCode !== 0;
+          params.atomic === true && params.rollbackOnNonZeroExit === true && osRes.exitCode !== 0;
         if (osRes.exitCode === 0) {
           const syncOutcome = this.syncAutoCommitOrRollback(autoSnap?.id);
           syncCommit = syncOutcome.commit;
           if (syncOutcome.syncError) {
             exitCode = 1;
             rolledBack = true;
-            stderr = stderr ? `${stderr.trimEnd()}\n${syncOutcome.syncError}\n` : `${syncOutcome.syncError}\n`;
+            stderr = stderr
+              ? `${stderr.trimEnd()}\n${syncOutcome.syncError}\n`
+              : `${syncOutcome.syncError}\n`;
           }
         } else if (this.workspaceSync === 'auto-commit') {
           this.pruneEscapingSymlinks();
@@ -875,9 +873,7 @@ export class SandboxSession {
           let exitCode = osRes.exitCode;
           let stderr = osRes.stderr;
           let rolledBack =
-            params.atomic === true &&
-            params.rollbackOnNonZeroExit === true &&
-            osRes.exitCode !== 0;
+            params.atomic === true && params.rollbackOnNonZeroExit === true && osRes.exitCode !== 0;
           if (osRes.exitCode === 0) {
             const syncOutcome = this.syncAutoCommitOrRollback(autoSnap?.id);
             syncCommit = syncOutcome.commit;
@@ -916,7 +912,7 @@ export class SandboxSession {
         ) {
           const approval = await this.ensureNetworkDomainsApproved(
             blockedDomains,
-            `Shell script attempted outbound access to blocked domain(s): ${blockedDomains.join(', ')}`
+            `Shell script attempted outbound access to blocked domain(s): ${blockedDomains.join(', ')}`,
           );
           if (approval.approved && approval.approvedDomains.length > 0) {
             netPolicy = this.network.toNanocellPolicy();
@@ -929,9 +925,7 @@ export class SandboxSession {
         let exitCode = bashRes.exitCode;
         let stderr = bashRes.stderr;
         let rolledBack =
-          params.atomic === true &&
-          params.rollbackOnNonZeroExit === true &&
-          bashRes.exitCode !== 0;
+          params.atomic === true && params.rollbackOnNonZeroExit === true && bashRes.exitCode !== 0;
         if (bashRes.exitCode === 0) {
           const syncOutcome = this.syncAutoCommitOrRollback(autoSnap?.id);
           syncCommit = syncOutcome.commit;
@@ -1103,9 +1097,9 @@ export class SandboxSession {
     const prefixes = Array.from(
       new Set(
         [mountEntry.canonicalGuestPath, ...mountEntry.aliases, ...mountEntry.mountAliases].map(
-          (p) => normalizePath(p)
-        )
-      )
+          (p) => normalizePath(p),
+        ),
+      ),
     ).sort((a, b) => b.length - a.length);
 
     for (const diff of diffs) {
@@ -1281,8 +1275,7 @@ export class SandboxSession {
         if (!hostDir) {
           return PtcReply.error('Missing required field "hostDir"');
         }
-        const mode: HostMountMode =
-          args.ro === true ? 'ro' : args.mode === 'cow' ? 'cow' : 'ro';
+        const mode: HostMountMode = args.ro === true ? 'ro' : args.mode === 'cow' ? 'cow' : 'ro';
         const outcome = await this.requestHostMount({
           hostDir,
           mode,
@@ -1297,7 +1290,8 @@ export class SandboxSession {
       if (args.length === 0) {
         return {
           exitCode: 2,
-          stderr: 'usage: nanocell-mount list | nanocell-mount <hostDir> [--ro|--cow] [--reason <text>]\n',
+          stderr:
+            'usage: nanocell-mount list | nanocell-mount <hostDir> [--ro|--cow] [--reason <text>]\n',
         };
       }
       if (args[0] === 'list' || args[0] === '--list') {

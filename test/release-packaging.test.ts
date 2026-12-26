@@ -3,12 +3,9 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { formatAutoOsSandboxStatus, runNanonekoCtl } from '../src/cli/nanoneko-ctl.js';
-import {
-  findRuntimeNodeModules,
-  stageRuntimeDependencies,
-} from '../src/cli/stage-runtime-deps.js';
+import { findRuntimeNodeModules, stageRuntimeDependencies } from '../src/cli/stage-runtime-deps.js';
 
 const tempDirs: string[] = [];
 
@@ -33,11 +30,9 @@ describe('release packaging and install-time dependency staging', () => {
     const leanDir = makeTempDir('nanoneko-lean-plugin-');
     for (const entry of fs.readdirSync(builtPluginDir, { withFileTypes: true })) {
       if (entry.name === 'node_modules') continue;
-      fs.cpSync(
-        path.join(builtPluginDir, entry.name),
-        path.join(leanDir, entry.name),
-        { recursive: true }
-      );
+      fs.cpSync(path.join(builtPluginDir, entry.name), path.join(leanDir, entry.name), {
+        recursive: true,
+      });
     }
     expect(fs.existsSync(path.join(leanDir, 'node_modules'))).toBe(false);
 
@@ -52,7 +47,7 @@ describe('release packaging and install-time dependency staging', () => {
         capturedStagedDir = args[2] ?? '';
         hadManifestDuringInstall = fs.existsSync(path.join(capturedStagedDir, 'plugin.json'));
         hadCoreDuringInstall = fs.existsSync(
-          path.join(capturedStagedDir, 'node_modules', '@nanocell', 'core', 'package.json')
+          path.join(capturedStagedDir, 'node_modules', '@nanocell', 'core', 'package.json'),
         );
         return { status: 0, stdout: 'Installed ok\n', stderr: '' };
       },
@@ -78,12 +73,12 @@ describe('release packaging and install-time dependency staging', () => {
     expect(staged).toContain('@nanocell/runtime-wasm-os');
     expect(staged).toContain('unkernel');
     expect(
-      fs.existsSync(path.join(targetDir, 'node_modules', '@nanocell', 'core', 'package.json'))
+      fs.existsSync(path.join(targetDir, 'node_modules', '@nanocell', 'core', 'package.json')),
     ).toBe(true);
     expect(
       fs.existsSync(
-        path.join(targetDir, 'node_modules', '@nanocell', 'runtime-wasm-os', 'package.json')
-      )
+        path.join(targetDir, 'node_modules', '@nanocell', 'runtime-wasm-os', 'package.json'),
+      ),
     ).toBe(true);
   });
 
@@ -102,7 +97,7 @@ describe('release packaging and install-time dependency staging', () => {
         '--out-dir',
         outDir,
       ],
-      { encoding: 'utf8' }
+      { encoding: 'utf8' },
     );
     expect(pkgRes.status, `${pkgRes.stdout}\n${pkgRes.stderr}`).toBe(0);
 
@@ -117,14 +112,11 @@ describe('release packaging and install-time dependency staging', () => {
     const sumRes = spawnSync(
       process.execPath,
       [path.resolve('scripts/package-release.mjs'), '--checksums-dir', outDir],
-      { encoding: 'utf8' }
+      { encoding: 'utf8' },
     );
     expect(sumRes.status, `${sumRes.stdout}\n${sumRes.stderr}`).toBe(0);
 
-    const expectedHash = crypto
-      .createHash('sha256')
-      .update(fs.readFileSync(zipPath))
-      .digest('hex');
+    const expectedHash = crypto.createHash('sha256').update(fs.readFileSync(zipPath)).digest('hex');
     const checksumContent = fs.readFileSync(path.join(outDir, 'SHA256SUMS.txt'), 'utf8');
     expect(checksumContent.trim()).toBe(`${expectedHash}  nanoneko-0.1.0-test-platform.zip`);
 
@@ -144,7 +136,7 @@ describe('release packaging and install-time dependency staging', () => {
     const verCheck = spawnSync(
       process.execPath,
       [path.resolve('scripts/set-version.mjs'), '--check'],
-      { encoding: 'utf8' }
+      { encoding: 'utf8' },
     );
     expect(verCheck.status, `${verCheck.stdout}\n${verCheck.stderr}`).toBe(0);
 
@@ -152,13 +144,8 @@ describe('release packaging and install-time dependency staging', () => {
     const notesPath = path.join(outDir, 'release-notes.md');
     const extractRes = spawnSync(
       process.execPath,
-      [
-        path.resolve('scripts/extract-changelog.mjs'),
-        '--allow-unreleased',
-        '--out',
-        notesPath,
-      ],
-      { encoding: 'utf8' }
+      [path.resolve('scripts/extract-changelog.mjs'), '--allow-unreleased', '--out', notesPath],
+      { encoding: 'utf8' },
     );
     expect(extractRes.status, `${extractRes.stdout}\n${extractRes.stderr}`).toBe(0);
 
@@ -173,7 +160,7 @@ describe('release packaging and install-time dependency staging', () => {
     fs.symlinkSync(
       path.resolve('dist/cli'),
       linkDir,
-      process.platform === 'win32' ? 'junction' : 'dir'
+      process.platform === 'win32' ? 'junction' : 'dir',
     );
 
     const res = spawnSync(process.execPath, [path.join(linkDir, 'nanoneko-ctl.js'), 'help'], {
@@ -187,13 +174,13 @@ describe('release packaging and install-time dependency staging', () => {
     expect(formatAutoOsSandboxStatus('wasm-os', true, true)).toBe('wasm-os');
     expect(formatAutoOsSandboxStatus('native', false, false)).toBe('native');
     expect(formatAutoOsSandboxStatus(null, true, false)).toBe(
-      'Core Sandbox only (@nanocell/runtime-wasm-os not installed)'
+      'Core Sandbox only (@nanocell/runtime-wasm-os not installed)',
     );
     expect(formatAutoOsSandboxStatus(null, false, true)).toBe(
-      'Core Sandbox only (JSPI not active on this Node build)'
+      'Core Sandbox only (JSPI not active on this Node build)',
     );
     expect(formatAutoOsSandboxStatus(null, false, false)).toBe(
-      'Core Sandbox only (JSPI not active on this Node build; @nanocell/runtime-wasm-os not installed)'
+      'Core Sandbox only (JSPI not active on this Node build; @nanocell/runtime-wasm-os not installed)',
     );
     expect(formatAutoOsSandboxStatus(null, true, true)).toBe('Core Sandbox only');
   });

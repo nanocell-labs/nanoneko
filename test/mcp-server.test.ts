@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { HandoffLedger } from '../src/federation/handoff-ledger.js';
 import { McpFederationHub } from '../src/federation/ptc-hub.js';
 import {
@@ -74,7 +74,7 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
         '  }',
         '});',
       ].join('\n'),
-      'utf8'
+      'utf8',
     );
 
     // Configure nanoneko with the downstream federated MCP server
@@ -87,7 +87,7 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
         `args = ["${mockMcpScript.replace(/\\/g, '/')}"]`,
         'description = "Mock downstream echo MCP"',
       ].join('\n'),
-      'utf8'
+      'utf8',
     );
 
     // Copy dist/plugin into an isolated temp folder outside the repo to verify self-contained portability
@@ -121,7 +121,7 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
           _process?: {
             once(
               event: string,
-              listener: (code: number | null, signal: NodeJS.Signals | null) => void
+              listener: (code: number | null, signal: NodeJS.Signals | null) => void,
             ): void;
           };
         }
@@ -133,7 +133,7 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
 
     const client = new Client(
       { name: 'nanoneko-test-client', version: '1.0.0' },
-      { capabilities: {} }
+      { capabilities: {} },
     );
     clients.push(client);
     let step = 'connect';
@@ -147,7 +147,10 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
       expect(names).toEqual(['ptc', 'exec', 'ptc_discover', 'snapshot', 'mount', 'session']);
 
       const alwaysLoad = listed.tools
-        .filter((t) => (t._meta as Record<string, unknown> | undefined)?.['antigravity/alwaysLoad'] === true)
+        .filter(
+          (t) =>
+            (t._meta as Record<string, unknown> | undefined)?.['antigravity/alwaysLoad'] === true,
+        )
         .map((t) => t.name);
       expect(alwaysLoad).toEqual(['ptc', 'exec']);
 
@@ -261,9 +264,7 @@ res['data']['echoed']
       });
       expect(pyRes.isError, JSON.stringify(pyRes.content)).not.toBe(true);
       expect(JSON.stringify(pyRes.content)).toContain('HELLO-PY');
-      expect(
-        fs.readFileSync(path.join(ws, 'py-sub', 'child.txt'), 'utf8')
-      ).toBe('nested-ok');
+      expect(fs.readFileSync(path.join(ws, 'py-sub', 'child.txt'), 'utf8')).toBe('nested-ok');
 
       // 5. Run WASI 0.3 Bash pipeline (`jq` + `sort`) via `exec`
       step = 'exec_bash_pipeline';
@@ -290,9 +291,7 @@ res['data']['echoed']
         name: 'snapshot',
         arguments: { action: 'create', label: 'clean-state', sessionId: 'e2e-1' },
       });
-      const snapId = (
-        snapRes.structuredContent as { snapshot: { id: string } }
-      ).snapshot.id;
+      const snapId = (snapRes.structuredContent as { snapshot: { id: string } }).snapshot.id;
 
       step = 'exec_bash_staged';
       await client.callTool({
@@ -321,7 +320,9 @@ res['data']['echoed']
         name: 'snapshot',
         arguments: { action: 'diff', sessionId: 'e2e-1' },
       });
-      expect(JSON.stringify(diffAfterRollback.content)).toContain('No staged Copy-on-Write changes');
+      expect(JSON.stringify(diffAfterRollback.content)).toContain(
+        'No staged Copy-on-Write changes',
+      );
 
       // 7. Atomic rollback notifications in both exec (`rollbackOnNonZeroExit`) and ptc (`atomic: true`)
       step = 'atomic_rollback_notice';
@@ -337,11 +338,11 @@ res['data']['echoed']
       });
       expect(atomicBashRollback.isError).toBe(true);
       expect(JSON.stringify(atomicBashRollback.content)).toContain(
-        'VFS rollback: atomic rollback applied.'
+        'VFS rollback: atomic rollback applied.',
       );
-      expect(
-        (atomicBashRollback.structuredContent as { rolledBack?: boolean }).rolledBack
-      ).toBe(true);
+      expect((atomicBashRollback.structuredContent as { rolledBack?: boolean }).rolledBack).toBe(
+        true,
+      );
 
       const atomicBashKeep = await client.callTool({
         name: 'exec',
@@ -356,7 +357,7 @@ res['data']['echoed']
       expect(atomicBashKeep.isError).toBe(true);
       expect(JSON.stringify(atomicBashKeep.content)).not.toContain('VFS rollback:');
       expect(
-        (atomicBashKeep.structuredContent as { rolledBack?: boolean }).rolledBack
+        (atomicBashKeep.structuredContent as { rolledBack?: boolean }).rolledBack,
       ).toBeUndefined();
 
       const atomicPtcRollback = await client.callTool({
@@ -370,11 +371,11 @@ res['data']['echoed']
       });
       expect(atomicPtcRollback.isError).toBe(true);
       expect(JSON.stringify(atomicPtcRollback.content)).toContain(
-        'VFS rollback: atomic rollback applied.'
+        'VFS rollback: atomic rollback applied.',
       );
-      expect(
-        (atomicPtcRollback.structuredContent as { rolledBack?: boolean }).rolledBack
-      ).toBe(true);
+      expect((atomicPtcRollback.structuredContent as { rolledBack?: boolean }).rolledBack).toBe(
+        true,
+      );
 
       const verifyRollbackFiles = await client.callTool({
         name: 'exec',
@@ -393,10 +394,12 @@ res['data']['echoed']
       }
       const msg = err instanceof Error ? err.message : String(err);
       const trimmedStderr = serverStderr.trim();
-      const stderrHead = trimmedStderr ? trimmedStderr.replace(/\s+/g, ' ').slice(0, 240) : '<empty>';
+      const stderrHead = trimmedStderr
+        ? trimmedStderr.replace(/\s+/g, ' ').slice(0, 240)
+        : '<empty>';
       throw new Error(
         `${msg} [step=${step}, child=${childExit}, stderr=${stderrHead}]` +
-          (trimmedStderr ? `\n--- mcp-server stderr ---\n${trimmedStderr}` : '')
+          (trimmedStderr ? `\n--- mcp-server stderr ---\n${trimmedStderr}` : ''),
       );
     }
   });
@@ -428,15 +431,11 @@ res['data']['echoed']
         '  }',
         '});',
       ].join('\n'),
-      'utf8'
+      'utf8',
     );
 
     const userCfg = path.join(tmp, 'config.toml');
-    fs.writeFileSync(
-      userCfg,
-      `trusted_projects = ["${wsA.replace(/\\/g, '/')}"]\n`,
-      'utf8'
-    );
+    fs.writeFileSync(userCfg, `trusted_projects = ["${wsA.replace(/\\/g, '/')}"]\n`, 'utf8');
     fs.writeFileSync(
       path.join(wsA, '.agents', 'nanoneko.toml'),
       [
@@ -444,7 +443,7 @@ res['data']['echoed']
         'command = "node"',
         `args = ["${mockServer.replace(/\\/g, '/')}"]`,
       ].join('\n'),
-      'utf8'
+      'utf8',
     );
 
     const registry = new SessionBindingRegistry(path.join(tmp, 'sessions'));
@@ -525,7 +524,7 @@ res['data']['echoed']
         source: 'tool',
         createdAt: Date.now(),
         status: 'pending',
-      })
+      }),
     ).toBe('deny');
     expect(await netNoCap({ sessionId: 's', domains: ['example.com'], reason: 'test' })).toEqual({
       approved: false,
@@ -550,14 +549,14 @@ res['data']['echoed']
         source: 'tool',
         createdAt: Date.now(),
         status: 'pending',
-      })
+      }),
     ).toBe('allow-read');
     expect(
       await createMcpNetworkApprovalPrompt(formCapServer)({
         sessionId: 's',
         domains: ['api.github.com'],
         reason: 'test',
-      })
+      }),
     ).toEqual({ approved: true, approvedDomains: ['api.github.com'] });
   });
 });

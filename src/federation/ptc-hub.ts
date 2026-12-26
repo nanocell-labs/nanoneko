@@ -16,7 +16,10 @@ import {
 export class McpFederationHub {
   readonly pool: McpClientPool;
   readonly ledger: HandoffLedger;
-  private readonly sessionSpecs = new Map<string, Readonly<Record<string, FederatedMcpServerSpec>>>();
+  private readonly sessionSpecs = new Map<
+    string,
+    Readonly<Record<string, FederatedMcpServerSpec>>
+  >();
 
   constructor(opts: { pool?: McpClientPool; ledger?: HandoffLedger } = {}) {
     this.pool = opts.pool ?? new McpClientPool();
@@ -61,9 +64,9 @@ export class McpFederationHub {
             toolName,
             (req.args ?? {}) as Record<string, unknown>,
             req.signal,
-            srv.spec
+            srv.spec,
           );
-        }
+        },
       );
     }
 

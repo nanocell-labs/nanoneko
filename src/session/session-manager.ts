@@ -69,7 +69,7 @@ export class SessionManager {
       const workspacePaths = this.resolveWorkspacePaths(
         req.workspace,
         binding?.workspacePaths,
-        binding?.cwd
+        binding?.cwd,
       );
       const config = loadNanonekoConfig({
         configPath: this.opts.configPath,
@@ -120,7 +120,7 @@ export class SessionManager {
    * Recreate a Session with fresh VFS state (or an updated OS Sandbox backend selection).
    */
   async resetSession(
-    req: ResolveSessionRequest & { osBackend?: OsSandboxBackendChoice } = {}
+    req: ResolveSessionRequest & { osBackend?: OsSandboxBackendChoice } = {},
   ): Promise<SandboxSession> {
     const current = await this.getOrCreate(req);
     const sid = current.sessionId;
@@ -187,7 +187,7 @@ export class SessionManager {
   private resolveWorkspacePaths(
     explicitWorkspace?: string,
     bindingWorkspaces?: readonly string[],
-    bindingCwd?: string
+    bindingCwd?: string,
   ): string[] {
     const filterExisting = (dirs: readonly string[]) =>
       dirs.filter((dir) => {
@@ -202,7 +202,7 @@ export class SessionManager {
     // so an agent turn cannot silently attach unrelated host directories without approval.
     if (bindingWorkspaces && bindingWorkspaces.length > 0) {
       const bound = filterExisting(
-        bindingWorkspaces.filter((p) => p.trim().length > 0).map((p) => path.resolve(p.trim()))
+        bindingWorkspaces.filter((p) => p.trim().length > 0).map((p) => path.resolve(p.trim())),
       );
       if (bound.length > 0) return bound;
     }
@@ -221,7 +221,7 @@ export class SessionManager {
     const existing = filterExisting(candidates);
     if (existing.length === 0) {
       throw new Error(
-        `No valid workspace directory found (tried: ${candidates.join(', ')}). Pass an explicit 'workspace' path.`
+        `No valid workspace directory found (tried: ${candidates.join(', ')}). Pass an explicit 'workspace' path.`,
       );
     }
     return existing;

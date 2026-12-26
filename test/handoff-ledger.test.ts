@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { runNanonekoCtl } from '../src/cli/nanoneko-ctl.js';
 import { HandoffLedger, parseJsonc } from '../src/federation/handoff-ledger.js';
 
@@ -61,9 +61,9 @@ describe('HandoffLedger and nanoneko-ctl restore flow', () => {
           },
         },
         null,
-        2
+        2,
       ),
-      'utf8'
+      'utf8',
     );
 
     const ledger = new HandoffLedger({
@@ -132,12 +132,12 @@ describe('HandoffLedger and nanoneko-ctl restore flow', () => {
     fs.writeFileSync(
       cfgA,
       JSON.stringify({ mcpServers: { db: { command: 'node', args: ['a.js'], cwd: './sub' } } }),
-      'utf8'
+      'utf8',
     );
     fs.writeFileSync(
       cfgB,
       JSON.stringify({ mcpServers: { db: { command: 'node', args: ['b.js'] } } }),
-      'utf8'
+      'utf8',
     );
 
     const ledger = new HandoffLedger({
@@ -183,7 +183,7 @@ describe('HandoffLedger and nanoneko-ctl restore flow', () => {
     fs.writeFileSync(
       cfgA,
       JSON.stringify({ mcpServers: { db: { command: 'node', args: ['a.js'], disabled: true } } }),
-      'utf8'
+      'utf8',
     );
     const okRelease = runNanonekoCtl(['mcp', 'release', '--workspace', wsA, 'db'], { ledger });
     expect(okRelease.exitCode, okRelease.stderr).toBe(0);

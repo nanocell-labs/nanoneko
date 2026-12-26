@@ -1,7 +1,12 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { parseToml, type HostMountMode, type OsSandboxBackend, type TomlTable } from '@nanocell/core';
+import {
+  parseToml,
+  type HostMountMode,
+  type OsSandboxBackend,
+  type TomlTable,
+} from '@nanocell/core';
 import type { WorkspaceSyncMode } from '@nanocell/harness-runtime';
 import {
   DEFAULT_MAX_OUTPUT_BYTES,
@@ -101,7 +106,7 @@ function parseHostMountMode(value: unknown, fallback: HostMountMode = 'ro'): Hos
 function parseMcpServers(
   rawMcp: TomlTable | undefined,
   baseDir: string,
-  homeDir: string
+  homeDir: string,
 ): Record<string, FederatedMcpServerSpec> {
   const out: Record<string, FederatedMcpServerSpec> = {};
   const serversTable = asTable(rawMcp?.servers) ?? rawMcp;
@@ -154,7 +159,7 @@ function parseMcpServers(
 function parseMounts(
   rawMounts: unknown,
   baseDir: string,
-  homeDir: string
+  homeDir: string,
 ): PreApprovedMountConfig[] {
   if (!Array.isArray(rawMounts)) return [];
   const out: PreApprovedMountConfig[] = [];
@@ -240,7 +245,7 @@ interface ParsedPartialConfig {
 
 export function parseNanonekoToml(
   tomlText: string,
-  opts: { baseDir?: string; homeDir?: string } = {}
+  opts: { baseDir?: string; homeDir?: string } = {},
 ): ParsedPartialConfig {
   const homeDir = opts.homeDir ?? os.homedir();
   const baseDir = opts.baseDir ?? homeDir;
@@ -282,15 +287,15 @@ export function parseNanonekoToml(
   const limitsTable = asTable(raw.limits);
   if (limitsTable) {
     const perToolMiB = asPositiveNumber(
-      limitsTable.per_tool_memory_mib ?? limitsTable.perToolMemoryMiB
+      limitsTable.per_tool_memory_mib ?? limitsTable.perToolMemoryMiB,
     );
     const qjsMiB = asPositiveNumber(limitsTable.quickjs_memory_mib ?? limitsTable.quickJsMemoryMiB);
     const tmpMiB = asPositiveNumber(limitsTable.tmp_max_mib ?? limitsTable.tmpMaxMiB);
     const maxOutputBytes = asPositiveNumber(
-      limitsTable.max_output_bytes ?? limitsTable.maxOutputBytes
+      limitsTable.max_output_bytes ?? limitsTable.maxOutputBytes,
     );
     const defaultTimeoutMs = asPositiveNumber(
-      limitsTable.default_timeout_ms ?? limitsTable.defaultTimeoutMs
+      limitsTable.default_timeout_ms ?? limitsTable.defaultTimeoutMs,
     );
     const maxTimeoutMs = asPositiveNumber(limitsTable.max_timeout_ms ?? limitsTable.maxTimeoutMs);
     const tmpMaxNodes = asPositiveNumber(limitsTable.tmp_max_nodes ?? limitsTable.tmpMaxNodes);
@@ -311,7 +316,7 @@ export function parseNanonekoToml(
   const allowWorkspaceSecrets = asBool(
     securityTable?.allow_workspace_secrets ??
       securityTable?.allowWorkspaceSecrets ??
-      raw.allow_workspace_secrets
+      raw.allow_workspace_secrets,
   );
   const extraDenySubpaths =
     asStringArray(securityTable?.deny_subpaths ?? securityTable?.denySubpaths) ?? [];
@@ -321,13 +326,13 @@ export function parseNanonekoToml(
 
   const preApprovedMounts = parseMounts(raw.mounts, baseDir, homeDir);
   const skills = (asStringArray(raw.skills) ?? []).map((p) =>
-    path.resolve(baseDir, expandHome(p, homeDir))
+    path.resolve(baseDir, expandHome(p, homeDir)),
   );
   const toolboxes = parseToolboxes(asTable(raw.toolboxes));
   const mcpServers = parseMcpServers(asTable(raw.mcp), baseDir, homeDir);
-  const trustedProjects = (
-    asStringArray(raw.trusted_projects ?? raw.trustedProjects) ?? []
-  ).map((p) => canonicalizePath(expandHome(p, homeDir)));
+  const trustedProjects = (asStringArray(raw.trusted_projects ?? raw.trustedProjects) ?? []).map(
+    (p) => canonicalizePath(expandHome(p, homeDir)),
+  );
 
   return {
     workspaceSync,
@@ -409,18 +414,18 @@ export function loadNanonekoConfig(opts: LoadNanonekoConfigOptions = {}): Nanone
       limits: (() => {
         const maxTimeoutMs = Math.min(
           parsed.limits?.maxTimeoutMs ?? merged.limits.maxTimeoutMs,
-          MAX_TIMEOUT_MS
+          MAX_TIMEOUT_MS,
         );
         const defaultTimeoutMs = Math.min(
           parsed.limits?.defaultTimeoutMs ?? merged.limits.defaultTimeoutMs,
-          maxTimeoutMs
+          maxTimeoutMs,
         );
         return {
           perToolMemoryBytes: parsed.limits?.perToolMemoryBytes ?? merged.limits.perToolMemoryBytes,
           quickJsMemoryBytes: parsed.limits?.quickJsMemoryBytes ?? merged.limits.quickJsMemoryBytes,
           maxOutputBytes: Math.min(
             parsed.limits?.maxOutputBytes ?? merged.limits.maxOutputBytes,
-            DEFAULT_MAX_OUTPUT_BYTES
+            DEFAULT_MAX_OUTPUT_BYTES,
           ),
           defaultTimeoutMs,
           maxTimeoutMs,
@@ -441,7 +446,11 @@ export function loadNanonekoConfig(opts: LoadNanonekoConfigOptions = {}): Nanone
   }
 
   if (opts.workspaceDir) {
-    const projectConfigPath = path.join(path.resolve(opts.workspaceDir), '.agents', 'nanoneko.toml');
+    const projectConfigPath = path.join(
+      path.resolve(opts.workspaceDir),
+      '.agents',
+      'nanoneko.toml',
+    );
     if (fs.existsSync(projectConfigPath) && fs.statSync(projectConfigPath).isFile()) {
       const canonicalWs = canonicalizePath(opts.workspaceDir);
       const isTrusted =
@@ -465,21 +474,21 @@ export function loadNanonekoConfig(opts: LoadNanonekoConfigOptions = {}): Nanone
           nextSync = proj.workspaceSync;
         } else {
           warnings.push(
-            `Ignored project workspace_sync='${proj.workspaceSync}' from untrusted workspace '${canonicalWs}' because user config requires 'staged-cow'.`
+            `Ignored project workspace_sync='${proj.workspaceSync}' from untrusted workspace '${canonicalWs}' because user config requires 'staged-cow'.`,
           );
         }
       }
       const nextDenySubpaths = Array.from(
-        new Set([...merged.extraDenySubpaths, ...proj.extraDenySubpaths])
+        new Set([...merged.extraDenySubpaths, ...proj.extraDenySubpaths]),
       );
       const nextHardDeny = Array.from(
-        new Set([...merged.extraHardDenyHostPaths, ...proj.extraHardDenyHostPaths])
+        new Set([...merged.extraHardDenyHostPaths, ...proj.extraHardDenyHostPaths]),
       );
       const nextDenyDomains = Array.from(
-        new Set([...merged.network.denyDomains, ...(proj.network?.denyDomains ?? [])])
+        new Set([...merged.network.denyDomains, ...(proj.network?.denyDomains ?? [])]),
       );
       const nextDenyCidrs = Array.from(
-        new Set([...merged.network.denyCidrs, ...(proj.network?.denyCidrs ?? [])])
+        new Set([...merged.network.denyCidrs, ...(proj.network?.denyCidrs ?? [])]),
       );
 
       let nextNetMode = merged.network.mode;
@@ -492,7 +501,7 @@ export function loadNanonekoConfig(opts: LoadNanonekoConfigOptions = {}): Nanone
           nextNetMode = proj.network.mode;
         } else {
           warnings.push(
-            `Ignored project network.mode='${proj.network.mode}' from untrusted workspace '${canonicalWs}' (add path to trusted_projects in ~/.config/nanoneko/config.toml to allow).`
+            `Ignored project network.mode='${proj.network.mode}' from untrusted workspace '${canonicalWs}' (add path to trusted_projects in ~/.config/nanoneko/config.toml to allow).`,
           );
         }
       }
@@ -508,7 +517,9 @@ export function loadNanonekoConfig(opts: LoadNanonekoConfigOptions = {}): Nanone
 
       if (isTrusted) {
         if (proj.network?.allowDomains) {
-          nextAllowDomains = Array.from(new Set([...nextAllowDomains, ...proj.network.allowDomains]));
+          nextAllowDomains = Array.from(
+            new Set([...nextAllowDomains, ...proj.network.allowDomains]),
+          );
         }
         if (proj.network?.allowCidrs) {
           nextAllowCidrs = Array.from(new Set([...nextAllowCidrs, ...proj.network.allowCidrs]));
@@ -534,27 +545,27 @@ export function loadNanonekoConfig(opts: LoadNanonekoConfigOptions = {}): Nanone
       } else {
         if (proj.preApprovedMounts.length > 0) {
           warnings.push(
-            `Ignored ${proj.preApprovedMounts.length} host mount(s) from untrusted project config '${projectConfigPath}'.`
+            `Ignored ${proj.preApprovedMounts.length} host mount(s) from untrusted project config '${projectConfigPath}'.`,
           );
         }
         if (Object.keys(proj.mcpServers).length > 0) {
           warnings.push(
-            `Ignored ${Object.keys(proj.mcpServers).length} federated MCP server(s) from untrusted project config '${projectConfigPath}'.`
+            `Ignored ${Object.keys(proj.mcpServers).length} federated MCP server(s) from untrusted project config '${projectConfigPath}'.`,
           );
         }
         if (proj.allowWorkspaceSecrets === true) {
           warnings.push(
-            `Ignored allow_workspace_secrets=true from untrusted project config '${projectConfigPath}'.`
+            `Ignored allow_workspace_secrets=true from untrusted project config '${projectConfigPath}'.`,
           );
         }
         if (proj.skills.length > 0) {
           warnings.push(
-            `Ignored ${proj.skills.length} skills mount(s) from untrusted project config '${projectConfigPath}'.`
+            `Ignored ${proj.skills.length} skills mount(s) from untrusted project config '${projectConfigPath}'.`,
           );
         }
         if (Object.values(proj.toolboxes).some((t) => t.enabled)) {
           warnings.push(
-            `Ignored optional toolbox declaration(s) from untrusted project config '${projectConfigPath}'.`
+            `Ignored optional toolbox declaration(s) from untrusted project config '${projectConfigPath}'.`,
           );
         }
       }
@@ -583,7 +594,10 @@ export function loadNanonekoConfig(opts: LoadNanonekoConfigOptions = {}): Nanone
       };
 
       const nextMaxTimeoutMs = proj.limits?.maxTimeoutMs
-        ? Math.min(proj.limits.maxTimeoutMs, isTrusted ? MAX_TIMEOUT_MS : merged.limits.maxTimeoutMs)
+        ? Math.min(
+            proj.limits.maxTimeoutMs,
+            isTrusted ? MAX_TIMEOUT_MS : merged.limits.maxTimeoutMs,
+          )
         : merged.limits.maxTimeoutMs;
       const rawDefaultTimeoutMs = proj.limits?.defaultTimeoutMs
         ? isTrusted
@@ -603,7 +617,7 @@ export function loadNanonekoConfig(opts: LoadNanonekoConfigOptions = {}): Nanone
         maxOutputBytes: proj.limits?.maxOutputBytes
           ? Math.min(
               proj.limits.maxOutputBytes,
-              isTrusted ? DEFAULT_MAX_OUTPUT_BYTES : merged.limits.maxOutputBytes
+              isTrusted ? DEFAULT_MAX_OUTPUT_BYTES : merged.limits.maxOutputBytes,
             )
           : merged.limits.maxOutputBytes,
         defaultTimeoutMs: Math.min(rawDefaultTimeoutMs, nextMaxTimeoutMs),

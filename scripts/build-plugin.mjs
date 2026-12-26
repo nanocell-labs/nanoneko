@@ -99,18 +99,18 @@ async function main() {
 
   if (skipStageDeps) {
     process.stdout.write(
-      `Assembled lean Antigravity plugin bundle at ${outDir} (--no-stage-deps)\n`
+      `Assembled lean Antigravity plugin bundle at ${outDir} (--no-stage-deps)\n`,
     );
   } else {
     const { stageRuntimeDependencies } = await import('../dist/cli/stage-runtime-deps.js');
     const staged = stageRuntimeDependencies(path.join(repoRoot, 'node_modules'), outDir);
     process.stdout.write(
-      `Assembled self-contained Antigravity plugin bundle at ${outDir} (${staged.length} runtime packages staged)\n`
+      `Assembled self-contained Antigravity plugin bundle at ${outDir} (${staged.length} runtime packages staged)\n`,
     );
   }
 }
 
 main().catch((err) => {
-  process.stderr.write(`${err instanceof Error ? err.stack ?? err.message : String(err)}\n`);
+  process.stderr.write(`${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`);
   process.exit(1);
 });

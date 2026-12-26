@@ -25,14 +25,16 @@ export interface SessionStartHookOutput {
  */
 export function handleSessionStartPayload(
   payload: SessionStartHookInput,
-  registry = new SessionBindingRegistry()
+  registry = new SessionBindingRegistry(),
 ): SessionStartHookOutput {
   const rootConversationId =
     payload.rootConversationId?.trim() || payload.conversationId?.trim() || '';
   const conversationId = payload.conversationId?.trim() || rootConversationId;
   const cwd = payload.cwd?.trim() || '';
   const rawWorkspaces = Array.isArray(payload.workspacePaths)
-    ? payload.workspacePaths.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+    ? payload.workspacePaths.filter(
+        (p): p is string => typeof p === 'string' && p.trim().length > 0,
+      )
     : [];
   const workspacePaths =
     rawWorkspaces.length > 0
@@ -51,7 +53,7 @@ export function handleSessionStartPayload(
     rootConversationId: rootConversationId || sessionId,
     conversationId: conversationId || sessionId,
     workspacePaths,
-    cwd: cwd ? path.resolve(cwd) : workspacePaths[0] ?? '',
+    cwd: cwd ? path.resolve(cwd) : (workspacePaths[0] ?? ''),
     updatedAt: Date.now(),
   });
 
@@ -92,7 +94,7 @@ export async function runSessionStartHookCli(): Promise<void> {
   } catch (err) {
     // User/workspace hooks fail open on error; emit valid empty protojson and exit 0.
     process.stderr.write(
-      `[nanoneko] SessionStart hook warning: ${err instanceof Error ? err.message : String(err)}\n`
+      `[nanoneko] SessionStart hook warning: ${err instanceof Error ? err.message : String(err)}\n`,
     );
     process.stdout.write('{}\n');
   }

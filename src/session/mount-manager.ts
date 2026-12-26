@@ -135,7 +135,7 @@ export class SingleOverlayMountManager {
     this.cell = opts.cell;
     this.layout = opts.layout;
     this.hardDenyPosixPaths = opts.hardDenyHostPaths.map((p) =>
-      toPosixHostPath(canonicalizePath(p))
+      toPosixHostPath(canonicalizePath(p)),
     );
     this.allowWorkspaceSecrets = opts.allowWorkspaceSecrets;
     this.extraDenySubpaths = opts.extraDenySubpaths;
@@ -183,7 +183,7 @@ export class SingleOverlayMountManager {
       results.push(
         this.mountHostDirectory(secondary.canonical, 'cow', {
           isWorkspace: true,
-        })
+        }),
       );
     }
 
@@ -197,7 +197,9 @@ export class SingleOverlayMountManager {
   findCoveringHostMount(hostDir: string): CoveringHostMountMatch | undefined {
     const reqPosix = toPosixHostPath(canonicalizePath(hostDir));
     const covering = this.listHostMounts()
-      .filter((entry) => entry.hostDir && isSubpathOrEqual(reqPosix, toPosixHostPath(entry.hostDir)))
+      .filter(
+        (entry) => entry.hostDir && isSubpathOrEqual(reqPosix, toPosixHostPath(entry.hostDir)),
+      )
       .sort((a, b) => toPosixHostPath(b.hostDir!).length - toPosixHostPath(a.hostDir!).length)[0];
 
     if (!covering || !covering.hostDir) return undefined;
@@ -214,7 +216,8 @@ export class SingleOverlayMountManager {
    */
   resolveTargetHostDir(hostDirOrGuestPath: string): string | undefined {
     const direct =
-      this.layout.getByGuestPath(hostDirOrGuestPath) ?? this.layout.findByHostDir(hostDirOrGuestPath);
+      this.layout.getByGuestPath(hostDirOrGuestPath) ??
+      this.layout.findByHostDir(hostDirOrGuestPath);
     if (direct?.hostDir) return direct.hostDir;
 
     const normGuest = normalizePath(hostDirOrGuestPath);
@@ -241,7 +244,7 @@ export class SingleOverlayMountManager {
       isWorkspace?: boolean;
       guestPath?: string;
       extraDenySubpaths?: readonly string[];
-    } = {}
+    } = {},
   ): MountDirectoryResult {
     const { canonical } = resolveExistingHostDir(hostDir);
     const reqPosix = toPosixHostPath(canonical);
@@ -250,7 +253,9 @@ export class SingleOverlayMountManager {
 
     // Case A: Exact match or descendant of an already-mounted host directory -> reuse!
     const covering = existingHostMounts
-      .filter((entry) => entry.hostDir && isSubpathOrEqual(reqPosix, toPosixHostPath(entry.hostDir)))
+      .filter(
+        (entry) => entry.hostDir && isSubpathOrEqual(reqPosix, toPosixHostPath(entry.hostDir)),
+      )
       .sort((a, b) => toPosixHostPath(b.hostDir!).length - toPosixHostPath(a.hostDir!).length)[0];
 
     if (covering && covering.hostDir) {
@@ -360,7 +365,8 @@ export class SingleOverlayMountManager {
    */
   unmountHostDirectory(hostDirOrGuestPath: string): boolean {
     const entry =
-      this.layout.getByGuestPath(hostDirOrGuestPath) ?? this.layout.findByHostDir(hostDirOrGuestPath);
+      this.layout.getByGuestPath(hostDirOrGuestPath) ??
+      this.layout.findByHostDir(hostDirOrGuestPath);
     if (!entry) {
       // Check if the caller is revoking a granted writable subpath inside an `ro`-base mount.
       const resolvedHost = this.resolveTargetHostDir(hostDirOrGuestPath) ?? hostDirOrGuestPath;
@@ -551,7 +557,7 @@ export class SingleOverlayMountManager {
 
     // Detach any shadow aliases anchored inside or targeting this mount before re-mounting
     const impactedShadows = this.shadowAliases.filter(
-      (b) => b.ancestorGuestPath === guestPath || b.targetGuestPath === guestPath
+      (b) => b.ancestorGuestPath === guestPath || b.targetGuestPath === guestPath,
     );
     for (const shadow of impactedShadows) {
       try {

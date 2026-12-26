@@ -3,19 +3,19 @@ name: Release
 on:
   push:
     tags:
-      - "v*"
+      - 'v*'
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Build all platform plugin archives and run pnpm publish --dry-run without publishing"
+        description: 'Build all platform plugin archives and run pnpm publish --dry-run without publishing'
         required: false
         type: boolean
         default: true
       version:
-        description: "Optional semver override for manual dispatch (e.g. 0.1.0)"
+        description: 'Optional semver override for manual dispatch (e.g. 0.1.0)'
         required: false
         type: string
-        default: ""
+        default: ''
 
 permissions:
   contents: read
@@ -33,7 +33,7 @@ jobs:
       - name: Setup Node.js 24
         uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: '24'
 
       - name: Resolve release version
         id: meta
@@ -87,7 +87,7 @@ jobs:
       - name: Setup Node.js 24
         uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: '24'
           cache: pnpm
 
       - name: Install dependencies
@@ -163,7 +163,7 @@ jobs:
       - name: Setup Node.js 24
         uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: '24'
           cache: pnpm
 
       - name: Download platform plugin ZIP archives

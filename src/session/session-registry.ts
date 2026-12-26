@@ -91,10 +91,7 @@ export class SessionBindingRegistry {
   private readRecordFile(filePath: string): SessionBindingRecord | undefined {
     try {
       const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Partial<SessionBindingRecord>;
-      if (
-        typeof parsed.sessionId !== 'string' ||
-        !Array.isArray(parsed.workspacePaths)
-      ) {
+      if (typeof parsed.sessionId !== 'string' || !Array.isArray(parsed.workspacePaths)) {
         return undefined;
       }
       return {
@@ -106,7 +103,7 @@ export class SessionBindingRegistry {
         conversationId:
           typeof parsed.conversationId === 'string' ? parsed.conversationId : parsed.sessionId,
         workspacePaths: parsed.workspacePaths.filter(
-          (p): p is string => typeof p === 'string' && p.trim().length > 0
+          (p): p is string => typeof p === 'string' && p.trim().length > 0,
         ),
         cwd: typeof parsed.cwd === 'string' ? parsed.cwd : '',
         updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,

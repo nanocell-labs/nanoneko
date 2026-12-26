@@ -1,17 +1,11 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { HandoffLedger } from '../federation/handoff-ledger.js';
 import { McpFederationHub } from '../federation/ptc-hub.js';
 import { SessionManager, type SessionManagerOptions } from '../session/session-manager.js';
 import { SessionBindingRegistry } from '../session/session-registry.js';
-import {
-  createMcpMountApprovalPrompt,
-  createMcpNetworkApprovalPrompt,
-} from './elicitation.js';
+import { createMcpMountApprovalPrompt, createMcpNetworkApprovalPrompt } from './elicitation.js';
 import { NANONEKO_TOOL_DEFINITIONS, dispatchNanonekoTool } from './tools.js';
 
 export const NANONEKO_SERVER_INSTRUCTIONS =
@@ -38,7 +32,7 @@ export interface NanonekoMcpServerRuntime {
 }
 
 export function createNanonekoMcpServer(
-  opts: CreateNanonekoMcpServerOptions = {}
+  opts: CreateNanonekoMcpServerOptions = {},
 ): NanonekoMcpServerRuntime {
   const server = new Server(
     {
@@ -50,7 +44,7 @@ export function createNanonekoMcpServer(
         tools: {},
       },
       instructions: NANONEKO_SERVER_INSTRUCTIONS,
-    }
+    },
   );
 
   const hub = new McpFederationHub({
@@ -64,7 +58,7 @@ export function createNanonekoMcpServer(
     homeDir: opts.homeDir,
     onMountApproval: createMcpMountApprovalPrompt(server),
     onNetworkApproval: createMcpNetworkApprovalPrompt(server),
-    ...(opts.sessionManagerOptions ?? {}),
+    ...opts.sessionManagerOptions,
     onSessionCreated: async (session) => {
       await hub.bindSession(session);
       await opts.sessionManagerOptions?.onSessionCreated?.(session);
@@ -84,7 +78,7 @@ export function createNanonekoMcpServer(
       { sessions, hub },
       request.params.name,
       request.params.arguments,
-      extra.signal
+      extra.signal,
     );
     return out as unknown as Record<string, unknown>;
   });
@@ -101,7 +95,7 @@ export function createNanonekoMcpServer(
 }
 
 export async function startStdioMcpServer(
-  opts: CreateNanonekoMcpServerOptions = {}
+  opts: CreateNanonekoMcpServerOptions = {},
 ): Promise<NanonekoMcpServerRuntime> {
   const runtime = createNanonekoMcpServer(opts);
   const transport = new StdioServerTransport();

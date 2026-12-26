@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { handleSessionStartPayload } from '../src/hooks/session-start.js';
 import { SessionBindingRegistry } from '../src/session/session-registry.js';
 
@@ -36,7 +36,7 @@ describe('SessionStart hook handler', () => {
         cwd: ws1,
         hookEventName: 'SessionStart',
       },
-      registry
+      registry,
     );
 
     expect(output.injectSteps).toHaveLength(1);

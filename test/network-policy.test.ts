@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { createDefaultConfig } from '../src/config/loader.js';
 import {
   SessionNetworkPolicy,
@@ -98,12 +98,12 @@ describe('SessionNetworkPolicy', () => {
   it('normalizes domain strings and extracts blocked domains from real and legacy Nanocell diagnostics', () => {
     expect(normalizeDomainRule('HTTPS://API.Example.COM./v1')).toBe('api.example.com');
     const realDiag = extractBlockedDomains(
-      `TypeError: Network request to 'https://api.github.com/repos' blocked by network policy`
+      `TypeError: Network request to 'https://api.github.com/repos' blocked by network policy`,
     );
     expect(realDiag).toEqual(['api.github.com']);
 
     const extracted = extractBlockedDomains(
-      `Error: domain 'registry.npmjs.org' is not allowlisted; host "api.github.com" is denied by network policy`
+      `Error: domain 'registry.npmjs.org' is not allowlisted; host "api.github.com" is denied by network policy`,
     );
     expect(extracted).toEqual(['registry.npmjs.org', 'api.github.com']);
   });
@@ -146,7 +146,7 @@ describe('SessionNetworkPolicy', () => {
     // Explicitly denied domains must fail cleanly without prompting or throwing
     const deniedApproval = await session.ensureNetworkDomainsApproved(
       ['api.blocked.test'],
-      'should stay denied'
+      'should stay denied',
     );
     expect(deniedApproval.approved).toBe(false);
     expect(prompted).toHaveLength(1);

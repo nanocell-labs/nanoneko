@@ -2,9 +2,7 @@
   "mcpServers": {
     "sandbox": {
       "command": "node",
-      "args": [
-        "${PLUGIN_ROOT}/scripts/mcp-server.mjs"
-      ],
+      "args": ["${PLUGIN_ROOT}/scripts/mcp-server.mjs"],
       "timeoutSeconds": 600,
       "tools": {
         "ptc": {

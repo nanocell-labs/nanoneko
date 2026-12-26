@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { createDefaultConfig } from '../src/config/loader.js';
 import { SandboxSession } from '../src/session/sandbox-session.js';
 
@@ -324,7 +324,7 @@ describe('Single-Overlay Invariant and secret isolation', () => {
       code: `return fs.readFile('/home/agent/workspace/escape-env.txt');`,
     });
     expect(secretReadViaJs.exitCode).not.toBe(0);
-    expect(String(secretReadViaJs.value ?? '')).not.toContain('topsecret-env');
+    expect(JSON.stringify(secretReadViaJs.value ?? '')).not.toContain('topsecret-env');
 
     // 3. External escaping symlink exiting 0 fails auto-commit, rolls back, and never poisons next call
     const evilZero = await session.execShell({

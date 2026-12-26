@@ -24,16 +24,22 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
 
-function writeJson(filePath, value) {
-  fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+function updateVersionField(filePath, version) {
+  const raw = fs.readFileSync(filePath, 'utf8');
+  // Preserve surrounding JSON formatting (e.g. single-line arrays formatted by Oxfmt).
+  const updated = raw.replace(/("version"\s*:\s*)"[^"]*"/, `$1"${version}"`);
+  if (updated === raw && readJson(filePath).version !== version) {
+    throw new Error(
+      `Could not locate top-level "version" field in ${path.relative(repoRoot, filePath)}`,
+    );
+  }
+  fs.writeFileSync(filePath, updated, 'utf8');
 }
 
 function main() {
   const args = process.argv.slice(2);
   if (args.length === 0 || args.includes('-h') || args.includes('--help')) {
-    process.stdout.write(
-      'Usage: node scripts/set-version.mjs <semver> | --check\n'
-    );
+    process.stdout.write('Usage: node scripts/set-version.mjs <semver> | --check\n');
     process.exit(args.length === 0 ? 1 : 0);
   }
 
@@ -67,12 +73,10 @@ function main() {
   }
 
   for (const filePath of TARGET_FILES) {
-    const json = readJson(filePath);
-    json.version = version;
-    writeJson(filePath, json);
+    updateVersionField(filePath, version);
   }
   process.stdout.write(
-    `[set-version] Synced version ${version} into ${TARGET_FILES.map((f) => path.relative(repoRoot, f)).join(', ')}\n`
+    `[set-version] Synced version ${version} into ${TARGET_FILES.map((f) => path.relative(repoRoot, f)).join(', ')}\n`,
   );
 }
 

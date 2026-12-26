@@ -52,7 +52,7 @@ export function findRuntimeNodeModules(startDir: string): string | null {
 export function stageRuntimeDependencies(
   sourceNodeModulesDir: string,
   targetPluginDir: string,
-  rootPackages: readonly string[] = NANONEKO_RUNTIME_ROOT_PACKAGES
+  rootPackages: readonly string[] = NANONEKO_RUNTIME_ROOT_PACKAGES,
 ): string[] {
   const collected = new Map<string, string>();
 
