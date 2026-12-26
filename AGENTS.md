@@ -10,7 +10,7 @@ Repository standards and engineering guidelines for contributors and AI coding a
 - **Plugin shape**: Native Antigravity plugin (`plugin.json`, `mcp_config.json`, `hooks.json`, `rules/AGENTS.md`, `skills/`, `agents/`, `assets/`, `scripts/`). Core features must never depend on App-only Sidecars or MCP Apps UI.
 - **Tool surface**: Single MCP server keyed as `sandbox` (namespaced by Antigravity as `nanoneko_sandbox`):
   - **2 Eager tools** (`tools.<name>.eager: true` and `_meta["antigravity/alwaysLoad"]: true`): `ptc`, `exec`.
-  - **4 Lazy tools**: `ptc_discover`, `snapshot`, `mount`, `session`.
+  - **5 Lazy tools**: `ptc_discover`, `snapshot`, `mount`, `session`, `monitor` (plus capability-gated app-only `monitor_poll` exposed only to MCP Apps UI clients).
 - **Execution boundary**: Coexists alongside Antigravity's built-in tools. Host-native toolchain workloads (`cargo`, `dotnet`/`msbuild`, `xcodebuild`, native compilers, `docker`, GPU tasks) remain in **Native Execution** (`run_command`), not inside the sandbox.
 
 ## Language & Documentation Rules
@@ -25,7 +25,7 @@ Repository standards and engineering guidelines for contributors and AI coding a
 Use canonical terms from [`GLOSSARY.md`](./GLOSSARY.md) consistently across code, tests, CLI output, tool schemas, and documentation:
 
 - Use **Core Sandbox** and **OS Sandbox** (never retired `L1`/`L2`/`L3` or `tier` naming).
-- Use **Session**, **Workspace**, **Host Mount**, **Alias Mount**, **Overlay**, **Workspace Sync Mode** (`auto-commit` / `staged-cow`), **Mount Grant**, **Composite Snapshot**, **Policy-Enforced Access**, **Network Policy Mode** (`allow` / `ask` / `bypass` / `deny`), **Native Execution**, **PTC Tool**, **Federated MCP Server**, **MCP Handoff**, and **Handoff Ledger**.
+- Use **Session**, **Workspace**, **Host Mount**, **Alias Mount**, **Overlay**, **Workspace Sync Mode** (`auto-commit` / `staged-cow`), **Mount Grant**, **Composite Snapshot**, **Policy-Enforced Access**, **Network Policy Mode** (`allow` / `ask` / `bypass` / `deny`), **Native Execution**, **PTC Tool**, **Federated MCP Server**, **MCP Handoff**, **Handoff Ledger**, **Sandbox Monitor**, **Telemetry Snapshot**, and **Status Line Chain**.
 
 ## Architectural Invariants
 

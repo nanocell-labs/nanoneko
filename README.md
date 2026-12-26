@@ -148,11 +148,20 @@ agy plugin install ./dist/plugin
 
 Run diagnostics and manage **MCP Handoff** using the globally installed `nanoneko-ctl` (or its shorthand alias `nanoneko`).
 
-Inspect runtime readiness and active **MCP Handoff** state:
+Inspect runtime readiness, live **Sandbox Monitor** status, and active **MCP Handoff** state:
 
 ```bash
 nanoneko-ctl doctor
+nanoneko-ctl status --watch
 nanoneko-ctl mcp status
+```
+
+Enable or remove the reversible Antigravity CLI **Status Line Chain** (preserves existing scripts such as usage monitors):
+
+```bash
+nanoneko-ctl statusline install
+nanoneko-ctl statusline status
+nanoneko-ctl statusline uninstall
 ```
 
 Adopt an Antigravity MCP server into `nanoneko` PTC and disable Antigravity's direct registration:
@@ -181,6 +190,7 @@ nanoneko-ctl mcp restore
 - **Transactional SQLite VFS & Copy-on-Write Isolation**: Automatic session **Workspace** mounting via `SessionStart` hook, Single-Overlay **Alias Mount** deduplication, **Composite Snapshots** with atomic rollback, default `auto-commit` **Workspace Sync Mode** (for seamless **Native Execution** builds), and opt-in `staged-cow` experimentation.
 - **MCP-to-PTC Hub & Reversible MCP Handoff**: Connect downstream `stdio` and Streamable HTTP MCP servers as **Federated MCP Servers** (`ptc.<server>.*`), with opt-in adoption of Antigravity `mcp_config.json` servers backed by an external **Handoff Ledger** (`~/.config/nanoneko/handoff.json`) for reliable restoration on detach or uninstall.
 - **Layered Security Guardrails**: Permanent hard-deny rules for host credential stores, default workspace secret protection, interactive **Mount Grants** via MCP Elicitation, and configurable **Network Policy Modes** (`allow` with SSRF protection by default, plus `ask`, `bypass`, and `deny`).
+- **Dual-Surface Sandbox Monitor**: Read-only live visibility into **Session** runtime state, process/VFS/**Overlay** occupancy, and redacted in-flight calls + `AuditEvent` streams—rendered via official **MCP Apps** (`aux_pane` + `global`, EN / Simplified Chinese) in Antigravity App and a reversible width-adaptive **Status Line Chain** (`neko`) plus `nanoneko-ctl status --watch` in Antigravity CLI, backed by ephemeral per-process **Telemetry Snapshots** with zero open ports or CDP injection.
 
 ## Execution Boundary
 
@@ -199,6 +209,7 @@ nanoneko-ctl mcp restore
 | `snapshot` | Lazy | Create, list, diff, rollback, commit, or discard **Composite Snapshots** and **Overlays** |
 | `mount` | Lazy | List, request (via MCP Elicitation), or unmount extra **Host Mounts** |
 | `session` | Lazy | Inspect or reset a **Session** and toggle sync, network, or OS Sandbox modes |
+| `monitor` | Lazy | Open the read-only **Sandbox Monitor** (**MCP Apps** in App; plain-text summary in CLI) |
 
 ## Documentation
 
@@ -210,6 +221,7 @@ nanoneko-ctl mcp restore
   - [ADR-0001: Out-of-Process MCP-to-PTC Hub](./docs/adr/0001-out-of-process-mcp-ptc-hub.md)
   - [ADR-0002: TypeScript Runtime & Direct `createNanocell` Composition](./docs/adr/0002-typescript-runtime-and-direct-nanocell-composition.md)
   - [ADR-0003: Layered Mounting & External Handoff Ledger](./docs/adr/0003-layered-mounting-and-external-handoff-ledger.md)
+  - [ADR-0004: Official-Surface Sandbox Observability & Cross-Process Telemetry Snapshots](./docs/adr/0004-official-surface-sandbox-observability.md)
 
 ## Requirements
 

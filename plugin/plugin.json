@@ -8,7 +8,7 @@
   "suggestedPrompts": [
     "Inspect this workspace using a nanoneko PTC script and summarize key modules without bloating context",
     "Run an isolated staged-cow experiment in nanoneko and show the overlay diff before committing",
-    "Check active nanoneko session mounts, OS sandbox availability, and federated MCP namespaces"
+    "Open the Nanoneko Sandbox Monitor to inspect active sessions, memory/overlay occupancy, and live calls"
   ],
   "author": {
     "name": "nanocell-labs",

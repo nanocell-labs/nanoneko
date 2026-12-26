@@ -27,8 +27,10 @@ For canonical terminology, see [`GLOSSARY.md`](../GLOSSARY.md). For major archit
                                       v
 +-------------------------------------------------------------------+
 |                nanoneko MCP Server (Node.js / TS)                 |
-|  Eager: ptc, exec | Lazy: ptc_discover, snapshot, mount, session  |
+| Eager: ptc, exec | Lazy: ptc_discover, snapshot, mount, session,  |
+|                          monitor (+ capability-gated monitor_poll)|
 |  - SessionManager (keyed by rootConversationId)                   |
+|  - SandboxTelemetryCollector -> per-PID Telemetry Snapshots       |
 |  - MountLayout + PathMapper + buildMirroredPolicy (Single-Overlay)|
 |  - AccessGrantStore (MCP Elicitation + Hard-Deny)                 |
 |  - NetworkPolicyManager (allow / ask / bypass / deny)             |
@@ -76,7 +78,8 @@ dist/plugin/
 └── scripts/
     ├── mcp-server.mjs                 # Bundled MCP server entrypoint
     ├── session-start.mjs              # SessionStart hook script
-    └── nanoneko-ctl.mjs               # Local management CLI (handoff, restore, install, uninstall)
+    ├── statusline.mjs                 # Zero-external CLI statusLine renderer
+    └── nanoneko-ctl.mjs               # Local management CLI (status, statusline, handoff, install, uninstall)
 ```
 
 - `mcp_config.json` uses `"command": "node"` so Antigravity Desktop App can fall back to its bundled Node.js runtime if `node` is not on `PATH`, while setting `timeoutSeconds: 600` and marking `ptc` and `exec` as `eager: true`.
@@ -127,6 +130,7 @@ Antigravity automatically namespaces plugin servers as `<plugin-name>_<server-ke
 4. **`snapshot`**: Manages **Composite Snapshots** and **Overlay** state — actions: `create`, `list`, `diff`, `rollback`, `commit`, `discard`.
 5. **`mount`**: Manages **Host Mounts** and **Mount Grants** — actions: `list`, `request` (triggers MCP Elicitation for paths outside the **Workspace**), `unmount`.
 6. **`session`**: Inspects and configures **Session** state — actions: `info`, `reset`, `set_sync_mode` (`auto-commit` | `staged-cow`), `set_network_mode` (`allow` | `ask` | `bypass` | `deny`), `set_os_backend` (`auto` | `native` | `wasm-os` | `off`), and `handoff_status`.
+7. **`monitor`**: Read-only **Sandbox Monitor** entrypoint accepting `{}` — returns a plain-text status summary plus structured cross-process telemetry, and declares `ui://nanoneko/monitor.html` (`aux_pane` with `tabKey: "resourceUri"` and `global` entrypoints) for Antigravity App **MCP Apps**. When the client advertises `capabilities.extensions["io.modelcontextprotocol/ui"]` during `initialize`, the server also exposes an internal `visibility: ["app"]` `monitor_poll` tool for adaptive iframe polling while keeping non-UI CLI tool catalogs free of extra polling declarations (see [ADR-0004](./adr/0004-official-surface-sandbox-observability.md)).
 
 Every tool returns readable plain-text `content` alongside typed `structuredContent` so CLI and App receive complete information without requiring custom UI frames.
 
@@ -209,7 +213,9 @@ Because Antigravity provides no `PluginUninstall` hook, `nanoneko` stores its **
 | `~/.config/nanoneko/config.toml` (or `$NANONEKO_CONFIG`) | Global user configuration (OS Sandbox backend, sync mode, network mode, pre-approved mounts, explicit Federated MCP servers, optional WASI toolboxes, skills mounts) | Fully trusted user config |
 | `<workspace>/.agents/nanoneko.toml` | Optional project-scoped overrides | Trust-gated: narrowing rules (sync mode, stricter `deny` paths, network `deny`/`ask`) apply automatically; executable `stdio` MCP servers or extra host mounts require explicit user trust/confirmation |
 | `~/.config/nanoneko/handoff.json` | Persistent **Handoff Ledger** | External to plugin dir; survives upgrades and uninstallation |
+| `~/.config/nanoneko/statusline-chain.json` | Persistent **Status Line Chain** ledger | External to plugin dir; records pre-existing Antigravity CLI `statusLine` for atomic restoration |
 | `${PLUGIN_DATA}/sessions/` | Ephemeral `SessionStart` session-to-workspace bindings & runtime logs | Managed internally by the plugin |
+| `~/.config/nanoneko/telemetry/instances/` | Ephemeral per-PID atomic **Telemetry Snapshots** | Shared across App, CLI, and `nanoneko-ctl`; redacted runtime-only snapshots removed on exit and pruned on stale PID/TTL |
 
 ## 9. Build, Validation & Distribution
 

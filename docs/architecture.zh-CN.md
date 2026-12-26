@@ -27,8 +27,10 @@
                                       v
 +-------------------------------------------------------------------+
 |                nanoneko MCP Server (Node.js / TS)                 |
-|  Eager: ptc, exec | Lazy: ptc_discover, snapshot, mount, session  |
+| Eager: ptc, exec | Lazy: ptc_discover, snapshot, mount, session,  |
+|                          monitor（+ 能力门控 monitor_poll）        |
 |  - SessionManager（按 rootConversationId 绑定）                    |
+|  - SandboxTelemetryCollector -> 每进程 Telemetry Snapshot          |
 |  - MountLayout + PathMapper + buildMirroredPolicy（单一 Overlay）  |
 |  - AccessGrantStore（MCP Elicitation + Hard-Deny 黑名单）          |
 |  - NetworkPolicyManager（allow / ask / bypass / deny）            |
@@ -76,7 +78,8 @@ dist/plugin/
 └── scripts/
     ├── mcp-server.mjs                 # 打包后的 MCP Server 入口
     ├── session-start.mjs              # SessionStart 钩子脚本
-    └── nanoneko-ctl.mjs               # 本地管理 CLI（handoff、restore、install、uninstall）
+    ├── statusline.mjs                 # 零外部依赖的 CLI statusLine 渲染脚本
+    └── nanoneko-ctl.mjs               # 本地管理 CLI（status、statusline、handoff、install、uninstall）
 ```
 
 - `mcp_config.json` 使用 `"command": "node"`，以便在宿主机缺少 `node` 时自动回退到 Antigravity Desktop App 内置 Node.js；同时配置 `timeoutSeconds: 600`，并将 `ptc`、`exec` 标记为 `eager: true`。
@@ -127,6 +130,7 @@ Antigravity 自动将插件 MCP 服务器命名为 `<plugin-name>_<server-key>`�
 4. **`snapshot`**：管理 **Composite Snapshot** 与 **Overlay**——支持 `create`、`list`、`diff`、`rollback`、`commit`、`discard`。
 5. **`mount`**：管理 **Host Mount** 与 **Mount Grant**——支持 `list`、`request`（对工作区外路径触发 MCP Elicitation 审批）、`unmount`。
 6. **`session`**：查看与调整 **Session** 状态——支持 `info`、`reset`、`set_sync_mode`（`auto-commit` | `staged-cow`）、`set_network_mode`（`allow` | `ask` | `bypass` | `deny`）、`set_os_backend`（`auto` | `native` | `wasm-os` | `off`）与 `handoff_status`。
+7. **`monitor`**：纯只读 **Sandbox Monitor** 入口（支持空参数 `{}`）——返回可读纯文本状态摘要与结构化跨进程遥测，并为 Antigravity App **MCP Apps** 声明 `ui://nanoneko/monitor.html`（`aux_pane` 共享单标签 `tabKey: "resourceUri"` 与 `global` 全页）。仅当客户端在 `initialize` 声明支持 `io.modelcontextprotocol/ui` 时，才额外暴露 `visibility: ["app"]` 的内部 `monitor_poll` 轮询工具，保持 CLI 工具目录零额外轮询开销（详见 [ADR-0004](./adr/0004-official-surface-sandbox-observability.md)）。
 
 所有工具均同时输出可读纯文本 `content` 与类型化 `structuredContent`，保证 CLI 与 App 体验完整一致。
 
@@ -209,7 +213,9 @@ Antigravity 自动将插件 MCP 服务器命名为 `<plugin-name>_<server-key>`�
 | `~/.config/nanoneko/config.toml`（或 `$NANONEKO_CONFIG`） | 用户全局配置（OS Sandbox 后端、同步模式、网络模式、预授权挂载、显式 Federated MCP、可选 WASI 工具箱、skills 挂载） | 完全受信任的用户配置 |
 | `<workspace>/.agents/nanoneko.toml` | 可选项目级配置 | 信任门控：收紧类规则（同步模式、额外 `deny`、`deny`/`ask` 网络）自动生效；项目内声明的可执行 `stdio` MCP 命令或额外宿主挂载须经用户显式信任确认 |
 | `~/.config/nanoneko/handoff.json` | 持久化 **Handoff Ledger** | 位于插件目录之外，跨升级与卸载保留 |
+| `~/.config/nanoneko/statusline-chain.json` | 持久化 **Status Line Chain** 账本 | 位于插件目录之外，记录原有 Antigravity CLI `statusLine` 以便原子还原 |
 | `${PLUGIN_DATA}/sessions/` | 临时 `SessionStart` 会话工作区绑定与运行日志 | 插件内部运行态管理 |
+| `~/.config/nanoneko/telemetry/instances/` | 瞬时每进程原子 **Telemetry Snapshot** | 在 App、CLI 与 `nanoneko-ctl` 之间共享；严格脱敏的运行态快照，退出自删并自动清理陈旧 PID/TTL |
 
 ## 9. 构建、校验与分发
 

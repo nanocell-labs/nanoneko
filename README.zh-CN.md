@@ -148,11 +148,20 @@ agy plugin install ./dist/plugin
 
 全局安装后，可以直接运行 `nanoneko-ctl`（或简写 `nanoneko`）进行环境检查和 **MCP Handoff** 管理。
 
-查看运行环境和当前 **MCP Handoff** 状态：
+查看运行环境、实时 **Sandbox Monitor** 状态和当前 **MCP Handoff** 状态：
 
 ```bash
 nanoneko-ctl doctor
+nanoneko-ctl status --watch
 nanoneko-ctl mcp status
+```
+
+启用或移除可逆的 Antigravity CLI **Status Line Chain**（自动链式保留既有状态栏脚本，如用量监视器）：
+
+```bash
+nanoneko-ctl statusline install
+nanoneko-ctl statusline status
+nanoneko-ctl statusline uninstall
 ```
 
 将 Antigravity 中的 MCP 服务器接入 `nanoneko` PTC，并禁用原配置中的重复项：
@@ -181,6 +190,7 @@ nanoneko-ctl mcp restore
 - **事务型 SQLite VFS 与 CoW 工作区隔离**：通过 `SessionStart` 钩子自动挂载会话 **Workspace**，以 **Alias Mount** 强制单一 Overlay 不变量防重叠文件重复；支持 **Composite Snapshot** 存档/原子回滚、默认 `auto-commit` 同步模式（与原生构建无缝协同）及可选 `staged-cow` 隔离实验模式。
 - **MCP-to-PTC Hub 与可逆 MCP Handoff**：聚合下游 `stdio` / Streamable HTTP MCP 服务为 **Federated MCP Server**（`ptc.<server>.*`）；支持按需接管用户 Antigravity `mcp_config.json` 中的服务器并禁用原注册项，通过插件目录外的 **Handoff Ledger**（`~/.config/nanoneko/handoff.json`）保障分离或卸载时一键无损恢复。
 - **分层安全护栏**：宿主机敏感凭证目录永久 Hard-Deny、工作区敏感文件默认保护、外部目录 **Mount Grant** 走 MCP Elicitation 交互审批，以及 4 种 **Network Policy Mode**（默认 `allow` 公网放行 + SSRF 私网防护，另支持 `ask`、`bypass`、`deny`）。
+- **双端官方 Sandbox Monitor**：纯只读实时观测 **Session** 运行状态、进程/VFS/**Overlay** 资源占用与脱敏实时调用流（含 `AuditEvent`）——Antigravity App 通过官方 **MCP Apps**（`aux_pane` + `global`，支持 EN / 简体中文）展示，Antigravity CLI 通过可逆宽屏自适应 **Status Line Chain**（`neko`）与 `nanoneko-ctl status --watch` 展示，底层采用无端口瞬时 **Telemetry Snapshot**，零 CDP 注入。
 
 ## 执行边界
 
@@ -199,6 +209,7 @@ nanoneko-ctl mcp restore
 | `snapshot` | Lazy（按需发现） | 创建、查看、diff、回滚、提交或丢弃 **Composite Snapshot** 与 **Overlay** |
 | `mount` | Lazy（按需发现） | 查看、通过 MCP Elicitation 申请或卸载扩展 **Host Mount** |
 | `session` | Lazy（按需发现） | 查看/重置 **Session**，切换同步模式、网络模式与 OS Sandbox 后端 |
+| `monitor` | Lazy（按需发现） | 打开只读 **Sandbox Monitor**（App 渲染 **MCP Apps** 面板；CLI 返回纯文本摘要） |
 
 ## 文档索引
 
@@ -210,6 +221,7 @@ nanoneko-ctl mcp restore
   - [ADR-0001：进程外 MCP-to-PTC Hub 架构](./docs/adr/0001-out-of-process-mcp-ptc-hub.md)
   - [ADR-0002：TypeScript 运行时与 `createNanocell` 直接组合](./docs/adr/0002-typescript-runtime-and-direct-nanocell-composition.md)
   - [ADR-0003：分层挂载、单一 Overlay 不变量与外部 Handoff Ledger](./docs/adr/0003-layered-mounting-and-external-handoff-ledger.md)
+  - [ADR-0004：官方扩展面沙箱可观测性与跨进程 Telemetry Snapshot](./docs/adr/0004-official-surface-sandbox-observability.md)
 
 ## 环境要求
 

@@ -6,7 +6,7 @@
 
 - **`mcp_nanoneko_sandbox_ptc` (Eager)**: Prefer for multi-step data filtering, bulk file transformations, batch repository analysis, or programmatic composition of `ptc.*` tools so raw intermediate payloads stay out of chat context.
 - **`mcp_nanoneko_sandbox_exec` (Eager)**: Prefer for fast cross-platform POSIX Bash 5 pipelines (`rg`, `jq`, `awk`, `sed`, `find`, `tar`, `git` read-only), atomic scripts (`atomic: true`), or isolated `staged-cow` experiments.
-- **Lazy management tools** (`ptc_discover`, `snapshot`, `mount`, `session`): Load on demand to search `ptc.*` namespaces, create/rollback/commit **Composite Snapshots** and **Overlays**, request extra **Host Mounts**, or switch sync/network/OS modes.
+- **Lazy management tools** (`ptc_discover`, `snapshot`, `mount`, `session`, `monitor`): Load on demand to search `ptc.*` namespaces, create/rollback/commit **Composite Snapshots** and **Overlays**, request extra **Host Mounts**, switch sync/network/OS modes, or open the read-only **Sandbox Monitor**.
 
 ## Execution Boundary (Keep in Native Execution)
 
