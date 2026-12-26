@@ -1,16 +1,34 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  ListResourcesRequestSchema,
+  ListToolsRequestSchema,
+  McpError,
+  ReadResourceRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js';
+import { getTelemetryInstancesDir } from '../config/defaults.js';
 import { HandoffLedger } from '../federation/handoff-ledger.js';
 import { McpFederationHub } from '../federation/ptc-hub.js';
+import {
+  MONITOR_UI_MIME_TYPE,
+  MONITOR_UI_RESOURCE_URI,
+  renderMonitorHtml,
+} from '../monitor/ui-html.js';
 import { SessionManager, type SessionManagerOptions } from '../session/session-manager.js';
 import { SessionBindingRegistry } from '../session/session-registry.js';
+import { SandboxTelemetryCollector } from '../telemetry/collector.js';
 import { createMcpMountApprovalPrompt, createMcpNetworkApprovalPrompt } from './elicitation.js';
-import { NANONEKO_TOOL_DEFINITIONS, dispatchNanonekoTool } from './tools.js';
+import {
+  MONITOR_POLL_TOOL_DEFINITION,
+  NANONEKO_TOOL_DEFINITIONS,
+  dispatchNanonekoTool,
+} from './tools.js';
 
 export const NANONEKO_SERVER_INSTRUCTIONS =
   'Nanoneko provides a lightweight Nanocell Core Sandbox (QuickJS TS/JS, Monty Python 3, Brush Bash 5 + WASI 0.3), ' +
-  'optional lazy OS Sandbox fallback, transactional CoW snapshots, and a Federated MCP-to-PTC hub. ' +
+  'optional lazy OS Sandbox fallback, transactional CoW snapshots, a Federated MCP-to-PTC hub, and the read-only Sandbox Monitor (`monitor`). ' +
   'Use `ptc` for multi-step scripting and federated tool orchestration, `exec` for POSIX/WASI pipelines, ' +
   'and keep host-native compiler builds (cargo, dotnet/msbuild, xcodebuild, docker) on Antigravity run_command.';
 
@@ -21,6 +39,8 @@ export interface CreateNanonekoMcpServerOptions {
   readonly configPath?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly homeDir?: string;
+  readonly telemetryInstancesDir?: string;
+  readonly persistTelemetry?: boolean;
   readonly sessionManagerOptions?: Partial<SessionManagerOptions>;
 }
 
@@ -28,20 +48,41 @@ export interface NanonekoMcpServerRuntime {
   readonly server: Server;
   readonly sessions: SessionManager;
   readonly hub: McpFederationHub;
+  readonly telemetry: SandboxTelemetryCollector;
   dispose(): Promise<void>;
+}
+
+/**
+ * Detect whether the connected MCP client advertised MCP Apps (`io.modelcontextprotocol/ui`)
+ * support during `initialize`. Used to keep app-only polling tools hidden from non-UI CLI clients.
+ */
+export function clientSupportsMcpAppsUi(server: Server): boolean {
+  const caps = server.getClientCapabilities() as
+    | {
+        extensions?: Record<string, unknown>;
+        experimental?: Record<string, unknown>;
+      }
+    | undefined;
+  if (!caps) return false;
+  return Boolean(
+    caps.extensions?.['io.modelcontextprotocol/ui'] ||
+    caps.experimental?.['io.modelcontextprotocol/ui'],
+  );
 }
 
 export function createNanonekoMcpServer(
   opts: CreateNanonekoMcpServerOptions = {},
 ): NanonekoMcpServerRuntime {
+  const serverVersion = opts.version ?? '0.1.2';
   const server = new Server(
     {
       name: 'nanoneko-sandbox',
-      version: opts.version ?? '0.1.1',
+      version: serverVersion,
     },
     {
       capabilities: {
         tools: {},
+        resources: {},
       },
       instructions: NANONEKO_SERVER_INSTRUCTIONS,
     },
@@ -51,31 +92,114 @@ export function createNanonekoMcpServer(
     ledger: opts.ledger ?? new HandoffLedger(),
   });
 
+  let telemetry: SandboxTelemetryCollector | null = null;
+  const baseMountApproval =
+    opts.sessionManagerOptions?.onMountApproval ?? createMcpMountApprovalPrompt(server);
+  const baseNetworkApproval =
+    opts.sessionManagerOptions?.onNetworkApproval ?? createMcpNetworkApprovalPrompt(server);
+
   const sessions = new SessionManager({
     registry: opts.registry,
     configPath: opts.configPath,
     env: opts.env,
     homeDir: opts.homeDir,
-    onMountApproval: createMcpMountApprovalPrompt(server),
-    onNetworkApproval: createMcpNetworkApprovalPrompt(server),
     ...opts.sessionManagerOptions,
+    onMountApproval: async (request) => {
+      telemetry?.setAwaitingApproval(request.sessionId, {
+        kind: 'mount',
+        target: request.grantDir,
+      });
+      try {
+        return await baseMountApproval(request);
+      } finally {
+        telemetry?.clearAwaitingApproval(request.sessionId);
+      }
+    },
+    onNetworkApproval: async (request) => {
+      telemetry?.setAwaitingApproval(request.sessionId, {
+        kind: 'network',
+        target: request.domains.join(', '),
+      });
+      try {
+        return await baseNetworkApproval(request);
+      } finally {
+        telemetry?.clearAwaitingApproval(request.sessionId);
+      }
+    },
+    onSessionAudit: (sessionId, ev) => {
+      telemetry?.recordAudit(sessionId, ev);
+      opts.sessionManagerOptions?.onSessionAudit?.(sessionId, ev);
+    },
+    onSessionStateChange: (sessionId) => {
+      telemetry?.notifySessionStateChanged(sessionId);
+      opts.sessionManagerOptions?.onSessionStateChange?.(sessionId);
+    },
     onSessionCreated: async (session) => {
       await hub.bindSession(session);
       await opts.sessionManagerOptions?.onSessionCreated?.(session);
+      telemetry?.notifySessionStateChanged(session.sessionId);
     },
     onSessionDisposed: (sessionId) => {
       void hub.unbindSession(sessionId);
+      telemetry?.notifySessionDisposed(sessionId);
       opts.sessionManagerOptions?.onSessionDisposed?.(sessionId);
     },
   });
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [...NANONEKO_TOOL_DEFINITIONS],
+  const telemetryInstancesDir =
+    opts.telemetryInstancesDir ?? getTelemetryInstancesDir(opts.env, opts.homeDir);
+
+  telemetry = new SandboxTelemetryCollector({
+    sessions,
+    hub,
+    serverVersion,
+    instancesDir: telemetryInstancesDir,
+    persistToDisk: opts.persistTelemetry ?? true,
+  });
+
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const tools = clientSupportsMcpAppsUi(server)
+      ? [...NANONEKO_TOOL_DEFINITIONS, MONITOR_POLL_TOOL_DEFINITION]
+      : [...NANONEKO_TOOL_DEFINITIONS];
+    return { tools };
+  });
+
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+    resources: [
+      {
+        uri: MONITOR_UI_RESOURCE_URI,
+        name: 'Sandbox Monitor',
+        description:
+          'Live read-only observability view for Nanoneko sessions, resource occupancy, and invocation activity.',
+        mimeType: MONITOR_UI_MIME_TYPE,
+      },
+    ],
   }));
+
+  server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+    if (request.params.uri !== MONITOR_UI_RESOURCE_URI) {
+      throw new McpError(ErrorCode.InvalidParams, `Unknown resource URI '${request.params.uri}'.`);
+    }
+    return {
+      contents: [
+        {
+          uri: MONITOR_UI_RESOURCE_URI,
+          mimeType: MONITOR_UI_MIME_TYPE,
+          text: renderMonitorHtml({ serverVersion }),
+          _meta: {
+            ui: {
+              // Default-deny CSP: zero external scripts, fonts, or network origins.
+              csp: {},
+            },
+          },
+        },
+      ],
+    };
+  });
 
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const out = await dispatchNanonekoTool(
-      { sessions, hub },
+      { sessions, hub, telemetry: telemetry ?? undefined, telemetryInstancesDir },
       request.params.name,
       request.params.arguments,
       extra.signal,
@@ -87,11 +211,12 @@ export function createNanonekoMcpServer(
   const dispose = async () => {
     if (disposed) return;
     disposed = true;
+    telemetry?.dispose();
     await sessions.disposeAll();
     await hub.close();
   };
 
-  return { server, sessions, hub, dispose };
+  return { server, sessions, hub, telemetry, dispose };
 }
 
 export async function startStdioMcpServer(

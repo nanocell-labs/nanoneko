@@ -3,11 +3,17 @@ import type { HostMountMode } from '@nanocell/core';
 import type { WorkspaceSyncMode } from '@nanocell/harness-runtime';
 import type { NetworkPolicyMode, OsSandboxBackendChoice } from '../config/schema.js';
 import type { McpFederationHub } from '../federation/ptc-hub.js';
+import { MONITOR_UI_RESOURCE_URI } from '../monitor/ui-html.js';
 import type { SessionManager } from '../session/session-manager.js';
+import type { SandboxTelemetryCollector } from '../telemetry/collector.js';
+import { readAggregatedTelemetry, resolveFocusedSession } from '../telemetry/reader.js';
+import type { AggregatedTelemetry } from '../telemetry/types.js';
 
 export interface ToolDispatchContext {
   readonly sessions: SessionManager;
   readonly hub: McpFederationHub;
+  readonly telemetry?: SandboxTelemetryCollector;
+  readonly telemetryInstancesDir?: string;
 }
 
 export interface ToolCallOutput {
@@ -272,7 +278,55 @@ export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
       required: ['action'],
     },
   },
+  {
+    name: 'monitor',
+    description:
+      'Inspect live Nanoneko Sandbox Monitor telemetry (Session runtime state, Core/OS Sandbox status, process/VFS/Overlay occupancy, and live/recent calls). Opens the read-only Sandbox Monitor view in Antigravity App and returns a plain-text status summary in Antigravity CLI.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...SESSION_TARGET_PROPS,
+      },
+    },
+    _meta: {
+      ui: {
+        resourceUri: MONITOR_UI_RESOURCE_URI,
+      },
+      'com.google.antigravity/ui': {
+        entrypoints: [
+          { type: 'aux_pane', title: 'Sandbox Monitor', tabKey: 'resourceUri' },
+          { type: 'global', title: 'Sandbox Monitor' },
+        ],
+      },
+    },
+  },
 ];
+
+/**
+ * Internal read-only polling tool advertised only when the MCP client declares
+ * `io.modelcontextprotocol/ui` support during `initialize`, keeping non-UI CLI
+ * clients free of extra polling tool declarations.
+ */
+export const MONITOR_POLL_TOOL_DEFINITION: Tool = {
+  name: 'monitor_poll',
+  description:
+    'Read-only live telemetry polling endpoint used by the Sandbox Monitor MCP App view.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      sessionId: {
+        type: 'string',
+        description: 'Optional Session ID focus hint.',
+      },
+    },
+  },
+  _meta: {
+    ui: {
+      resourceUri: MONITOR_UI_RESOURCE_URI,
+      visibility: ['app'],
+    },
+  },
+};
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -393,23 +447,60 @@ async function handlePtcTool({
   }
 
   const session = await ctx.sessions.getOrCreate(sessionReq);
-  const result = await session.execPtc({
-    code,
-    language: languageRaw,
-    cwd: optString(args.cwd),
-    env: optStringMap(args.env),
-    timeoutMs: optNumber(args.timeoutMs),
-    atomic: optBool(args.atomic),
-    requestNetworkDomains: optStringArray(args.requestNetworkDomains),
-    signal,
-  });
-
-  const text = formatExecText(result);
-  const structured: Record<string, unknown> = {
+  const callId = ctx.telemetry?.beginCall({
     sessionId: session.sessionId,
-    ...result,
-  };
-  return result.exitCode === 0 ? okResult(text, structured) : errResult(text, structured);
+    tool: 'ptc',
+    runtime: languageRaw,
+    rawPreview: code,
+    atomic: optBool(args.atomic),
+  });
+  const startedMs = Date.now();
+
+  try {
+    const result = await session.execPtc({
+      code,
+      language: languageRaw,
+      cwd: optString(args.cwd),
+      env: optStringMap(args.env),
+      timeoutMs: optNumber(args.timeoutMs),
+      atomic: optBool(args.atomic),
+      requestNetworkDomains: optStringArray(args.requestNetworkDomains),
+      signal,
+    });
+
+    if (callId) {
+      ctx.telemetry?.endCall({
+        callId,
+        runtime: result.runtime,
+        exitCode: result.exitCode,
+        ok: result.exitCode === 0,
+        durationMs: result.durationMs,
+        rolledBack: result.rolledBack,
+        stdoutTruncated: result.stdoutTruncated,
+        stderrTruncated: result.stderrTruncated,
+        syncDiff: result.syncCommit,
+        blockedDomains: result.blockedDomains,
+      });
+    }
+
+    const text = formatExecText(result);
+    const structured: Record<string, unknown> = {
+      sessionId: session.sessionId,
+      ...result,
+    };
+    return result.exitCode === 0 ? okResult(text, structured) : errResult(text, structured);
+  } catch (err) {
+    if (callId) {
+      ctx.telemetry?.endCall({
+        callId,
+        runtime: languageRaw,
+        exitCode: 1,
+        ok: false,
+        durationMs: Date.now() - startedMs,
+      });
+    }
+    throw err;
+  }
 }
 
 async function handleExecTool({
@@ -428,25 +519,68 @@ async function handleExecTool({
   }
 
   const session = await ctx.sessions.getOrCreate(sessionReq);
-  const result = await session.execShell({
-    script,
-    runtime: runtimeRaw,
-    cwd: optString(args.cwd),
-    stdin: typeof args.stdin === 'string' ? args.stdin : undefined,
-    env: optStringMap(args.env),
-    timeoutMs: optNumber(args.timeoutMs),
-    atomic: optBool(args.atomic),
-    rollbackOnNonZeroExit: optBool(args.rollbackOnNonZeroExit),
-    requestNetworkDomains: optStringArray(args.requestNetworkDomains),
-    signal,
-  });
-
-  const text = formatExecText(result);
-  const structured: Record<string, unknown> = {
+  const callId = ctx.telemetry?.beginCall({
     sessionId: session.sessionId,
-    ...result,
-  };
-  return result.exitCode === 0 ? okResult(text, structured) : errResult(text, structured);
+    tool: 'exec',
+    runtime: runtimeRaw === 'auto' ? 'bash' : runtimeRaw,
+    rawPreview: script,
+    atomic: optBool(args.atomic),
+  });
+  const startedMs = Date.now();
+
+  try {
+    const result = await session.execShell({
+      script,
+      runtime: runtimeRaw,
+      cwd: optString(args.cwd),
+      stdin: typeof args.stdin === 'string' ? args.stdin : undefined,
+      env: optStringMap(args.env),
+      timeoutMs: optNumber(args.timeoutMs),
+      atomic: optBool(args.atomic),
+      rollbackOnNonZeroExit: optBool(args.rollbackOnNonZeroExit),
+      requestNetworkDomains: optStringArray(args.requestNetworkDomains),
+      signal,
+      onEscalate: (from, to) => {
+        if (callId) {
+          ctx.telemetry?.markCallEscalated(callId, to, from);
+        }
+      },
+    });
+
+    if (callId) {
+      ctx.telemetry?.endCall({
+        callId,
+        runtime: result.runtime,
+        exitCode: result.exitCode,
+        ok: result.exitCode === 0,
+        durationMs: result.durationMs,
+        escalatedFrom: result.escalatedFrom,
+        rolledBack: result.rolledBack,
+        stdoutTruncated: result.stdoutTruncated,
+        stderrTruncated: result.stderrTruncated,
+        syncDiff: result.syncCommit,
+        blockedDomains: result.blockedDomains,
+      });
+    }
+
+    const text = formatExecText(result);
+    const structured: Record<string, unknown> = {
+      sessionId: session.sessionId,
+      ...result,
+    };
+    return result.exitCode === 0 ? okResult(text, structured) : errResult(text, structured);
+  } catch (err) {
+    if (callId) {
+      ctx.telemetry?.endCall({
+        callId,
+        runtime: runtimeRaw,
+        exitCode: 1,
+        ok: false,
+        durationMs: Date.now() - startedMs,
+      });
+    }
+    throw err;
+  }
 }
 
 async function handlePtcDiscoverTool({
@@ -561,6 +695,7 @@ async function handleSnapshotTool({
 
   if (action === 'create') {
     const snap = session.createSnapshot(optString(args.label));
+    ctx.telemetry?.notifySessionStateChanged(session.sessionId);
     return okResult(`Created snapshot ${snap.id}${snap.name ? ` (${snap.name})` : ''}.`, {
       sessionId: session.sessionId,
       snapshot: snap,
@@ -598,6 +733,7 @@ async function handleSnapshotTool({
     const snapshotId = optString(args.snapshotId);
     if (!snapshotId) return errResult('Action "rollback" requires "snapshotId".');
     session.rollbackSnapshot(snapshotId);
+    ctx.telemetry?.notifySessionStateChanged(session.sessionId);
     return okResult(`Rolled back session '${session.sessionId}' to snapshot ${snapshotId}.`, {
       sessionId: session.sessionId,
       rolledBackTo: snapshotId,
@@ -605,6 +741,7 @@ async function handleSnapshotTool({
   }
   if (action === 'commit') {
     const res = session.commitOverlay(optString(args.guestPath));
+    ctx.telemetry?.notifySessionStateChanged(session.sessionId);
     return okResult(
       `Committed overlay changes to host: +${res.added} added, ~${res.modified} modified, -${res.deleted} deleted.`,
       { sessionId: session.sessionId, commit: res },
@@ -612,6 +749,7 @@ async function handleSnapshotTool({
   }
   if (action === 'discard') {
     session.discardOverlay(optString(args.guestPath));
+    ctx.telemetry?.notifySessionStateChanged(session.sessionId);
     return okResult('Discarded staged overlay changes.', {
       sessionId: session.sessionId,
       discarded: true,
@@ -668,6 +806,7 @@ async function handleMountTool({
         { sessionId: session.sessionId, ...outcome },
       );
     }
+    ctx.telemetry?.notifySessionStateChanged(session.sessionId);
     return okResult(
       `Mounted '${outcome.hostDir}' at '${outcome.guestPath}' (${outcome.mode}${
         outcome.reused ? ', reused' : ''
@@ -686,6 +825,7 @@ async function handleMountTool({
         { sessionId: session.sessionId, unmounted: false },
       );
     }
+    ctx.telemetry?.notifySessionStateChanged(session.sessionId);
     return okResult(`Unmounted extra host mount '${hostDir}'.`, {
       sessionId: session.sessionId,
       unmounted: true,
@@ -820,6 +960,7 @@ async function handleSessionTool({
       );
     }
     session.network.setMode(networkMode as NetworkPolicyMode);
+    ctx.telemetry?.notifySessionStateChanged(session.sessionId);
     return okResult(
       `Network Policy Mode for session '${session.sessionId}' set to '${networkMode}'.`,
       { sessionId: session.sessionId, networkMode },
@@ -831,6 +972,96 @@ async function handleSessionTool({
   );
 }
 
+function formatBytesHuman(bytes: number): string {
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${bytes} B`;
+}
+
+function formatMonitorSummary(aggregated: AggregatedTelemetry, focusedSessionId?: string): string {
+  if (aggregated.instances.length === 0) {
+    return 'Nanoneko Sandbox Monitor: no active server instances.';
+  }
+  const lines: string[] = [
+    `Nanoneko Sandbox Monitor (${aggregated.instances.length} server(s), ${aggregated.totalSessions} session(s), ${aggregated.activeCallsCount} active call(s), RSS ${formatBytesHuman(aggregated.totalRssBytes)})`,
+  ];
+  for (const inst of aggregated.instances) {
+    const tag = aggregated.localPid === inst.pid ? 'local' : 'remote';
+    lines.push(
+      `- Server PID ${inst.pid} [${tag}] RSS=${formatBytesHuman(inst.process.rssBytes)} CPU=${inst.process.cpuPercent.toFixed(1)}% federated=${inst.federatedServers.filter((s) => s.status === 'connected').length}/${inst.federatedServers.length}`,
+    );
+    if (inst.sessions.length === 0) {
+      lines.push('  (standby — no bound session yet)');
+      continue;
+    }
+    for (const s of inst.sessions) {
+      const marker = focusedSessionId === s.sessionId ? '*' : ' ';
+      const osState = !s.osSandbox.enabled
+        ? 'off'
+        : s.osSandbox.booted
+          ? `booted:${s.osSandbox.backend}`
+          : s.osSandbox.available
+            ? `standby:${s.osSandbox.backend}`
+            : 'unavailable';
+      const dirty =
+        s.occupancy.overlayDirty.total === 0
+          ? 'clean'
+          : `+${s.occupancy.overlayDirty.added} ~${s.occupancy.overlayDirty.modified} -${s.occupancy.overlayDirty.deleted}`;
+      lines.push(
+        ` ${marker} Session ${s.sessionId} [${s.state}] sync=${s.workspaceSync} net=${s.networkMode} os=${osState} overlay=${dirty} snaps=${s.occupancy.snapshotCount} mounts=${s.occupancy.mountCount} tmp=${formatBytesHuman(s.occupancy.tmp.usedBytes)}/${formatBytesHuman(s.occupancy.tmp.maxBytes)} calls=${s.counters.totalCalls} (${s.counters.errorCalls} err)`,
+      );
+      for (const call of s.inFlight) {
+        const elapsedMs = Math.max(0, aggregated.generatedAt - call.startedAt);
+        lines.push(
+          `    ▸ IN-FLIGHT ${call.tool}${call.runtime ? `:${call.runtime}` : ''} (${elapsedMs}ms)${
+            call.awaitingApproval
+              ? ` [awaiting ${call.awaitingApproval.kind}: ${call.awaitingApproval.target}]`
+              : ''
+          }${call.summary ? ` — ${call.summary}` : ''}`,
+        );
+      }
+    }
+  }
+  return lines.join('\n');
+}
+
+function buildMonitorOutput(
+  ctx: ToolDispatchContext,
+  sessionReq: { readonly sessionId?: string; readonly workspace?: string },
+  compactText: boolean,
+): ToolCallOutput {
+  const localSnapshot = ctx.telemetry?.getLiveSnapshot();
+  const aggregated = readAggregatedTelemetry({
+    instancesDir: ctx.telemetry?.instancesDir ?? ctx.telemetryInstancesDir,
+    localSnapshot,
+  });
+  const focused = resolveFocusedSession(aggregated, {
+    sessionId: sessionReq.sessionId,
+    workspaceDir: sessionReq.workspace,
+    allowLatestFallback: true,
+  });
+  const focusedSessionId = focused?.session.sessionId;
+  const text = compactText
+    ? `Telemetry snapshot: ${aggregated.instances.length} server(s), ${aggregated.totalSessions} session(s), ${aggregated.activeCallsCount} active call(s).`
+    : formatMonitorSummary(aggregated, focusedSessionId);
+  return okResult(text, {
+    ...(focusedSessionId ? { focusedSessionId } : {}),
+    telemetry: aggregated,
+  });
+}
+
+async function handleMonitorTool({ ctx, sessionReq }: ToolHandlerInput): Promise<ToolCallOutput> {
+  return buildMonitorOutput(ctx, sessionReq, false);
+}
+
+async function handleMonitorPollTool({
+  ctx,
+  sessionReq,
+}: ToolHandlerInput): Promise<ToolCallOutput> {
+  return buildMonitorOutput(ctx, sessionReq, true);
+}
+
 const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
   ptc: handlePtcTool,
   exec: handleExecTool,
@@ -838,6 +1069,8 @@ const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
   snapshot: handleSnapshotTool,
   mount: handleMountTool,
   session: handleSessionTool,
+  monitor: handleMonitorTool,
+  monitor_poll: handleMonitorPollTool,
 };
 
 export async function dispatchNanonekoTool(

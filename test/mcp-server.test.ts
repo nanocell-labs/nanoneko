@@ -37,7 +37,7 @@ afterEach(async () => {
 });
 
 describe('nanoneko bundled stdio MCP server end-to-end', () => {
-  it('exposes 2 eager + 4 lazy tools, executes TS/Python PTC & WASI Bash, federates downstream MCP, and supports CoW snapshots', async () => {
+  it('exposes 2 eager + 5 lazy tools, executes TS/Python PTC & WASI Bash, federates downstream MCP, and supports CoW snapshots', async () => {
     const tmp = makeTempDir('nanoneko-e2e-');
     const ws = path.join(tmp, 'workspace');
     const pluginData = path.join(tmp, 'plugin-data');
@@ -140,11 +140,19 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
     try {
       await client.connect(transport);
 
-      // 1. Verify exact 6 tools & eager _meta annotations
+      // 1. Verify exact 7 tools (2 eager + 5 lazy) & eager _meta annotations on non-UI clients
       step = 'listTools';
       const listed = await client.listTools();
       const names = listed.tools.map((t) => t.name);
-      expect(names).toEqual(['ptc', 'exec', 'ptc_discover', 'snapshot', 'mount', 'session']);
+      expect(names).toEqual([
+        'ptc',
+        'exec',
+        'ptc_discover',
+        'snapshot',
+        'mount',
+        'session',
+        'monitor',
+      ]);
 
       const alwaysLoad = listed.tools
         .filter(
