@@ -13,6 +13,7 @@ import {
   normalizePath,
   resolveOsSandboxBackend,
   selectShellRuntime,
+  type AuditEvent,
   type CommitResult,
   type DiffEntry,
   type HostMountMode,
@@ -48,6 +49,7 @@ import type {
 } from '../config/schema.js';
 import { SingleOverlayMountManager, type MountDirectoryResult } from './mount-manager.js';
 import { SessionNetworkPolicy, extractBlockedDomains } from './network-policy.js';
+import type { OverlayDirtyMetrics, TmpUsageMetrics } from '../telemetry/types.js';
 
 export type MountApprovalPrompt = (request: HostAccessRequest) => Promise<HostAccessDecision>;
 
@@ -65,6 +67,8 @@ export interface SandboxSessionOptions {
   readonly homeDir?: string;
   readonly onMountApproval?: MountApprovalPrompt;
   readonly onNetworkApproval?: NetworkDomainApprovalPrompt;
+  readonly onAudit?: (event: AuditEvent) => void;
+  readonly onStateChange?: () => void;
 }
 
 export interface PtcExecParams {
@@ -76,6 +80,7 @@ export interface PtcExecParams {
   readonly atomic?: boolean;
   readonly signal?: AbortSignal;
   readonly requestNetworkDomains?: readonly string[];
+  readonly onEscalate?: (from: 'bash', to: 'os') => void;
 }
 
 export interface PtcExecResult {
@@ -104,6 +109,7 @@ export interface ShellExecParams {
   readonly rollbackOnNonZeroExit?: boolean;
   readonly signal?: AbortSignal;
   readonly requestNetworkDomains?: readonly string[];
+  readonly onEscalate?: (from: 'bash', to: 'os') => void;
 }
 
 export interface ShellExecResult {
@@ -232,6 +238,7 @@ function doesRelativeSymlinkEscapeMount(relLinkPathInMount: string, rawTarget: s
  */
 export class SandboxSession {
   readonly sessionId: string;
+  readonly createdAt = Date.now();
   readonly config: NanonekoConfig;
   readonly cell: Nanocell;
   readonly layout: MountLayout;
@@ -244,12 +251,15 @@ export class SandboxSession {
   private workspaceSync: WorkspaceSyncMode;
   private osBackendChoice: OsSandboxBackendChoice;
   private readonly nativeEngine: NativeWasmEngine;
+  private readonly loadedToolboxes: string[] = [];
   private livePolicy: PolicyVfsOptions = { rules: [], defaultAccess: 'ro' };
   private livePolicyVfs!: Vfs;
   private osHost: WasiHost | null = null;
   private osBootedWithNetwork: boolean | null = null;
   private readonly onMountApproval?: MountApprovalPrompt;
   private readonly onNetworkApproval?: NetworkDomainApprovalPrompt;
+  private readonly onAudit?: (event: AuditEvent) => void;
+  private readonly onStateChange?: () => void;
   private disposed = false;
 
   constructor(opts: SandboxSessionOptions) {
@@ -259,6 +269,8 @@ export class SandboxSession {
     this.osBackendChoice = opts.config.os.enabled ? opts.config.os.backend : 'off';
     this.onMountApproval = opts.onMountApproval;
     this.onNetworkApproval = opts.onNetworkApproval;
+    this.onAudit = opts.onAudit;
+    this.onStateChange = opts.onStateChange;
 
     const { canonical: primaryWorkspace } = resolveExistingHostDir(opts.workspacePaths[0]!);
     this.primaryWorkspaceHostDir = primaryWorkspace;
@@ -300,7 +312,7 @@ export class SandboxSession {
               commandBus: this.cell.commandBus,
               ptcBus: this.cell.ptcBus,
               devices: this.cell.devices,
-              onAudit: (ev) => this.cell.audit.sink(ev),
+              onAudit: (ev) => this.recordAudit(ev),
               maxOutputBytes: this.config.limits.maxOutputBytes,
             });
             this.osHost = osHost;
@@ -327,6 +339,7 @@ export class SandboxSession {
         // Disable Nanocell's built-in mount helpers so all mount requests route strictly
         // through SingleOverlayMountManager without double-mounting via executeMountRequest.
         mountCommand: false,
+        onAudit: (ev) => this.onAudit?.(ev),
       },
     });
 
@@ -380,6 +393,7 @@ export class SandboxSession {
             include: tb.include ? [...tb.include] : undefined,
             exclude: tb.exclude ? [...tb.exclude] : undefined,
           });
+          this.loadedToolboxes.push(name);
         } catch (err) {
           process.stderr.write(
             `[nanoneko] optional toolbox '${name}' unavailable: ${
@@ -411,6 +425,92 @@ export class SandboxSession {
     return this.disposed;
   }
 
+  getLoadedToolboxNames(): readonly string[] {
+    return [...this.loadedToolboxes];
+  }
+
+  /**
+   * Compute exact dirty file counts across all active Copy-on-Write mounts.
+   */
+  measureOverlayDirty(): OverlayDirtyMetrics {
+    if (this.disposed) {
+      return { added: 0, modified: 0, deleted: 0, total: 0 };
+    }
+    let added = 0;
+    let modified = 0;
+    let deleted = 0;
+    try {
+      for (const group of this.diffOverlay()) {
+        for (const d of group.diffs) {
+          if (d.kind === 'added') added++;
+          else if (d.kind === 'modified') modified++;
+          else if (d.kind === 'deleted') deleted++;
+        }
+      }
+    } catch {
+      // Ignore transient diff errors during disposal
+    }
+    return { added, modified, deleted, total: added + modified + deleted };
+  }
+
+  /**
+   * Perform a bounded recursive walk of ephemeral `/tmp` to report logical bytes and inode counts
+   * against the configured quota limits without scanning unbounded trees.
+   */
+  measureTmpUsage(): TmpUsageMetrics {
+    const maxBytes = this.config.limits.tmpMaxBytes;
+    const maxNodes = this.config.limits.tmpMaxNodes;
+    if (this.disposed) {
+      return { usedBytes: 0, maxBytes, usedNodes: 0, maxNodes };
+    }
+    const maxVisit = maxNodes + 256;
+    let usedBytes = 0;
+    let usedNodes = 0;
+    let truncatedScan = false;
+    const queue: string[] = [DEFAULT_TMP_MOUNT];
+
+    try {
+      while (queue.length > 0) {
+        const dir = queue.pop()!;
+        let entries;
+        try {
+          entries = this.cell.vfs.readdir(dir);
+        } catch {
+          continue;
+        }
+        for (const entry of entries) {
+          if (usedNodes >= maxVisit) {
+            truncatedScan = true;
+            break;
+          }
+          const child = joinPath(dir, entry.name);
+          usedNodes++;
+          try {
+            const st = this.cell.vfs.lstat(child);
+            if (st.type === 'dir') {
+              queue.push(child);
+            } else if (st.type === 'file') {
+              usedBytes += st.size;
+            }
+          } catch {
+            // ignore concurrent removals
+          }
+        }
+        if (truncatedScan) break;
+      }
+    } catch {
+      // best-effort tmp scan
+    }
+
+    return {
+      usedBytes,
+      maxBytes,
+      usedNodes,
+      maxNodes,
+      ...(truncatedScan ? { truncatedScan: true } : {}),
+    };
+  }
+
   getWorkspaceSyncMode(): WorkspaceSyncMode {
     return this.workspaceSync;
   }
@@ -418,6 +518,7 @@ export class SandboxSession {
   setWorkspaceSyncMode(mode: WorkspaceSyncMode): void {
     this.assertActive();
     this.workspaceSync = mode;
+    this.onStateChange?.();
   }
 
   /**
@@ -609,7 +710,7 @@ export class SandboxSession {
           networkPolicy: netPolicy as unknown as Record<string, unknown>,
           ptcBus: this.cell.ptcBus,
           nativeVfs,
-          onAudit: (ev) => this.cell.audit.sink(ev),
+          onAudit: (ev) => this.recordAudit(ev),
         });
       }
       return this.nativeEngine.execJs(this.cell.host, params.code, {
@@ -626,7 +727,7 @@ export class SandboxSession {
         networkPolicy: netPolicy as unknown as Record<string, unknown>,
         ptcBus: this.cell.ptcBus,
         nativeVfs,
-        onAudit: (ev) => this.cell.audit.sink(ev),
+        onAudit: (ev) => this.recordAudit(ev),
       });
     };
 
@@ -855,6 +956,7 @@ export class SandboxSession {
             (bashRes.exitCode === 127 && /command not found/i.test(bashRes.stderr)));
 
         if (shouldEscalate) {
+          params.onEscalate?.('bash', 'os');
           if (preSnap) {
             this.cell.rollback(preSnap.id);
           }
@@ -1334,6 +1436,11 @@ export class SandboxSession {
         stdout: `mounted ${outcome.hostDir} at ${outcome.guestPath} (${outcome.mode})\n`,
       };
     });
+  }
+
+  private recordAudit(event: AuditEvent): void {
+    this.cell.audit.sink(event);
+    this.onAudit?.(event);
   }
 
   private clampTimeout(requested?: number): number {

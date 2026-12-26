@@ -61,6 +61,12 @@ export function getHandoffLedgerPath(env = process.env, homeDir = os.homedir()):
   return path.join(getNanonekoConfigDir(env, homeDir), 'handoff.json');
 }
 
+export function getStatusLineChainLedgerPath(env = process.env, homeDir = os.homedir()): string {
+  const override = env.NANONEKO_STATUSLINE_LEDGER?.trim();
+  if (override) return path.resolve(expandHome(override, homeDir));
+  return path.join(getNanonekoConfigDir(env, homeDir), 'statusline-chain.json');
+}
+
 export function getPluginDataDir(env = process.env, homeDir = os.homedir()): string {
   const pluginData = env.PLUGIN_DATA?.trim();
   if (pluginData) return path.resolve(expandHome(pluginData, homeDir));
@@ -69,6 +75,27 @@ export function getPluginDataDir(env = process.env, homeDir = os.homedir()): str
 
 export function getSessionsDir(env = process.env, homeDir = os.homedir()): string {
   return path.join(getPluginDataDir(env, homeDir), 'sessions');
+}
+
+export function getTelemetryDir(env = process.env, homeDir = os.homedir()): string {
+  const override = env.NANONEKO_TELEMETRY_DIR?.trim();
+  if (override) return path.resolve(expandHome(override, homeDir));
+  // Keep Telemetry Snapshots in the shared user config directory (outside per-client PLUGIN_DATA)
+  // so Antigravity App, Antigravity CLI, statusline.mjs, and nanoneko-ctl always see every live server.
+  return path.join(getNanonekoConfigDir(env, homeDir), 'telemetry');
+}
+
+export function getTelemetryInstancesDir(env = process.env, homeDir = os.homedir()): string {
+  return path.join(getTelemetryDir(env, homeDir), 'instances');
+}
+
+export function getGlobalAgyCliSettingsPath(env = process.env, homeDir = os.homedir()): string {
+  const override = env.AGY_CLI_SETTINGS?.trim();
+  if (override) return path.resolve(expandHome(override, homeDir));
+  const geminiBase = env.ANTIGRAVITY_GEMINI_DIR?.trim()
+    ? path.resolve(expandHome(env.ANTIGRAVITY_GEMINI_DIR.trim(), homeDir))
+    : path.join(homeDir, '.gemini');
+  return path.join(geminiBase, 'antigravity-cli', 'settings.json');
 }
 
 export function getGlobalAgyMcpConfigPath(env = process.env, homeDir = os.homedir()): string {

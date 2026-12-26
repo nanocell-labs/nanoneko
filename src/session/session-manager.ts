@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { AuditEvent } from '@nanocell/core';
 import { loadNanonekoConfig } from '../config/loader.js';
 import type { NanonekoConfig, OsSandboxBackendChoice } from '../config/schema.js';
 import {
@@ -16,6 +17,8 @@ export interface SessionManagerOptions {
   readonly homeDir?: string;
   readonly onMountApproval?: MountApprovalPrompt;
   readonly onNetworkApproval?: NetworkDomainApprovalPrompt;
+  readonly onSessionAudit?: (sessionId: string, event: AuditEvent) => void;
+  readonly onSessionStateChange?: (sessionId: string) => void;
   readonly onSessionCreated?: (session: SandboxSession) => Promise<void> | void;
   readonly onSessionDisposed?: (sessionId: string) => void;
 }
@@ -39,6 +42,10 @@ export class SessionManager {
   constructor(opts: SessionManagerOptions = {}) {
     this.opts = opts;
     this.registry = opts.registry ?? new SessionBindingRegistry();
+  }
+
+  listSessions(): readonly SandboxSession[] {
+    return Array.from(this.sessions.values()).filter((s) => !s.isDisposed);
   }
 
   async getOrCreate(req: ResolveSessionRequest = {}): Promise<SandboxSession> {
@@ -86,6 +93,12 @@ export class SessionManager {
         homeDir: this.opts.homeDir,
         onMountApproval: this.opts.onMountApproval,
         onNetworkApproval: this.opts.onNetworkApproval,
+        onAudit: this.opts.onSessionAudit
+          ? (ev) => this.opts.onSessionAudit?.(sessionId, ev)
+          : undefined,
+        onStateChange: this.opts.onSessionStateChange
+          ? () => this.opts.onSessionStateChange?.(sessionId)
+          : undefined,
       });
 
       try {
@@ -153,6 +166,10 @@ export class SessionManager {
       homeDir: this.opts.homeDir,
       onMountApproval: this.opts.onMountApproval,
       onNetworkApproval: this.opts.onNetworkApproval,
+      onAudit: this.opts.onSessionAudit ? (ev) => this.opts.onSessionAudit?.(sid, ev) : undefined,
+      onStateChange: this.opts.onSessionStateChange
+        ? () => this.opts.onSessionStateChange?.(sid)
+        : undefined,
     });
     rebuilt.setWorkspaceSyncMode(syncMode);
     rebuilt.network.setMode(netMode);
