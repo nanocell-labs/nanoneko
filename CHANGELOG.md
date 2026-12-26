@@ -8,6 +8,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-26
+
+### Added
+
+- **Atomic VFS Rollback Reporting (`exec` & `ptc`)**:
+  - Added `rolledBack?: boolean` to `PtcExecResult` and `ShellExecResult` when atomic execution (`atomic: true`) or `auto-commit` failure rolls back VFS changes, and surface `VFS rollback: atomic rollback applied.` in formatted tool responses.
+
+### Changed
+
+- **Install, Upgrade & Uninstall Guides**:
+  - Updated `README.md`, `README.zh-CN.md`, architecture docs, and the bundled `nanoneko-handoff` skill to recommend global installation (`npm`, `pnpm`, or Vite+ `vp`), upgrade flows, and clean uninstallation steps.
+- **Vite+ Development Toolchain & `@nanocell/harness-runtime` `0.3.2`**:
+  - Migrated testing, type-aware linting (Oxlint + `tsrs`), formatting (Oxfmt), and plugin script bundling (`vite-plus/pack`, removing `esbuild`) to Vite+ (`vite-plus@1.12.0`).
+  - Upgraded `@nanocell/harness-runtime` to `^0.3.2`.
+
+### Fixed
+
+- **Intra-Mount Symlink Normalization & `auto-commit` Overlay Recovery**:
+  - Rewrote valid intra-mount absolute guest symlinks (including mirror aliases) to relative targets before `commitToHost`, wrapped `auto-commit` synchronization in a pre-execution snapshot rollback, and pruned uncommittable escaping symlinks left by failed commands so rejected writes never poison subsequent **Session** calls.
+- **PTC Subprocess Support via `NativeWasmEngine`**:
+  - Routed `execPtc` Python (Monty) and TypeScript/JavaScript (QuickJS) executions through `NativeWasmEngine` so Rust `CoreExecutor` provides the sandboxed `subprocess` runner sharing `PolicyVfs` and loaded toolboxes.
+
 ## [0.1.1] - 2026-12-25
 
 ### Changed

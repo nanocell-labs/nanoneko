@@ -8,6 +8,28 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-26
+
+### 新增
+
+- **原子 VFS 回滚状态回报（`exec` 与 `ptc`）**：
+  - 在 `PtcExecResult` 与 `ShellExecResult` 中新增 `rolledBack?: boolean` 字段，当原子执行（`atomic: true`）或 `auto-commit` 失败触发 VFS 回滚时，在格式化工具输出中明确回报 `VFS rollback: atomic rollback applied.`。
+
+### 变更
+
+- **安装、升级与卸载指引**：
+  - 更新 `README.md`、`README.zh-CN.md`、架构文档与内置 `nanoneko-handoff` 技能，推荐通过 `npm`、`pnpm` 或 Vite+（`vp`）全局安装，并补充升级与完整卸载流程。
+- **Vite+ 开发工具链与 `@nanocell/harness-runtime` `0.3.2`**：
+  - 将测试、类型感知 Lint（Oxlint + `tsrs`）、代码格式化（Oxfmt）及插件脚本打包（`vite-plus/pack`，移除 `esbuild`）统一迁移至 Vite+（`vite-plus@1.12.0`）。
+  - 将 `@nanocell/harness-runtime` 升级至 `^0.3.2`。
+
+### 修复
+
+- **挂载内符号链接规范化与 `auto-commit` Overlay 恢复**：
+  - 在 `commitToHost` 前将合法的挂载内绝对符号链接（含镜像别名）规范化为相对路径，为 `auto-commit` 同步包裹执行前快照回滚，并清理失败命令残留的越界符号链接，避免被拒绝的写入污染并锁死后续 **Session** 调用。
+- **通过 `NativeWasmEngine` 支持 PTC 子进程执行**：
+  - 将 `execPtc` 的 Python（Monty）与 TypeScript/JavaScript（QuickJS）执行统一路由至 `NativeWasmEngine`，由 Rust `CoreExecutor` 提供共享 `PolicyVfs` 与已加载工具箱的沙箱 `subprocess` 运行能力。
+
 ## [0.1.1] - 2026-12-25
 
 ### 变更
