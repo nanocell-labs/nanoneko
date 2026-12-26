@@ -201,8 +201,8 @@ importers:
         specifier: ^0.3.1
         version: 0.3.1(@nanocell/runtime-wasm-os@0.3.1)
       '@nanocell/harness-runtime':
-        specifier: ^0.3.1
-        version: 0.3.1(@nanocell/runtime-wasm-os@0.3.1)
+        specifier: ^0.3.2
+        version: 0.3.2(@nanocell/runtime-wasm-os@0.3.1)
       '@nanocell/runtime-wasm-os':
         specifier: ^0.3.1
         version: 0.3.1
@@ -273,8 +273,8 @@ packages:
       '@nanocell/runtime-wasm-os':
         optional: true
 
-  '@nanocell/harness-runtime@0.3.1':
-    resolution: {integrity: sha512-9tnXVCA8MeOu1kTxlCQVHQUTykBJdGwjGPdwkdtWNfxiTdXX34yTD+x+yIXAjGFJi3NaP3ct4CztsK2oeCrzSg==}
+  '@nanocell/harness-runtime@0.3.2':
+    resolution: {integrity: sha512-ax35o0envmrWdDCCTUjh//YyStXoRv3cWckjw5GArTUWmHwuggwmP7zZ0A4+sCVtBbg2iNXn4ZempVTCN7tuaw==}
     engines: {node: '>=22.18.0'}
 
   '@nanocell/native-darwin-arm64@0.3.1':
@@ -1608,7 +1608,7 @@ snapshots:
     optionalDependencies:
       '@nanocell/runtime-wasm-os': 0.3.1
 
-  '@nanocell/harness-runtime@0.3.1(@nanocell/runtime-wasm-os@0.3.1)':
+  '@nanocell/harness-runtime@0.3.2(@nanocell/runtime-wasm-os@0.3.1)':
     dependencies:
       '@nanocell/core': 0.3.1(@nanocell/runtime-wasm-os@0.3.1)
     transitivePeerDependencies:
