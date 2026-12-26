@@ -26,7 +26,7 @@ export function renderMonitorHtml(
     readonly i18n?: MonitorLocalizationService;
   } = {},
 ): string {
-  const version = opts.serverVersion ?? '0.1.2';
+  const version = opts.serverVersion ?? '0.2.0';
   const i18n = opts.i18n ?? createMonitorLocalizationService();
   const catalogsJson = safeEmbedJson(i18n.getAllCatalogs());
   const defaultLocaleJson = safeEmbedJson(i18n.currentLanguage);

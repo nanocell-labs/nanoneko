@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+### Added
+
+- **Read-Only Dual-Surface Sandbox Monitor (Antigravity App + CLI)**:
+  - **Cross-Process Telemetry Snapshots**: Each live `nanoneko` MCP server publishes ephemeral, redacted per-PID **Telemetry Snapshots** under `~/.config/nanoneko/telemetry/instances/<pid>.json` (event-driven throttled flushes, low-frequency idle heartbeats, exit cleanup, and stale-PID pruning) without background daemons or open network ports.
+  - **Runtime, Occupancy & Live Call Observability**: Tracks **Core Sandbox** / **OS Sandbox** state, **Workspace Sync Mode**, **Network Policy Mode** grants, **Federated MCP Server** health, process memory/CPU (`rss`, `heapUsed`, `arrayBuffers`, rolling CPU%), exact CoW **Overlay** dirty counts (`+a ~m -d`), **Composite Snapshots**, **Host Mount** / **Alias Mount** counts, `/tmp` byte and inode quota usage, live in-flight `ptc`/`exec` calls (including `bash -> os` escalation and MCP Elicitation wait indicators), and `@nanocell/wasi-host` `AuditEvent` streams with automatic credential redaction.
+  - **Antigravity App MCP Apps UI (`monitor` + `monitor_poll`)**: Added the lazy `monitor` tool serving a single-file, zero-CDN, default-deny CSP `ui://nanoneko/monitor.html` view for both `aux_pane` (`tabKey: "resourceUri"`) and `global` entrypoints—featuring draggable column/section splitters, custom host-themed dropdown menus, adaptive polling (`500 ms` active / `2500 ms` idle / paused when hidden), and BCP-47 localized catalogs (`en-US` and `zh-CN`). Exposes the app-only `monitor_poll` tool only when clients advertise `io.modelcontextprotocol/ui` during `initialize`, keeping Antigravity CLI tool catalogs free of polling bloat.
+  - **Antigravity CLI Status Line Chain & Terminal Monitor (`nanoneko-ctl`)**: Added `nanoneko-ctl status [--watch [ms]] [--json] [--session <id>]` and reversible `nanoneko-ctl statusline install|uninstall|status` backed by `~/.config/nanoneko/statusline-chain.json` to wrap and coexist cleanly with pre-existing `statusLine` scripts via a zero-external `scripts/statusline.mjs` renderer (`neko` width-adaptive 3-tier layout). `nanoneko-ctl install` prompts interactively in TTY sessions (with `--statusline` / `--no-statusline` flags), and `nanoneko-ctl uninstall` restores prior CLI settings automatically (`--keep-statusline` to skip).
+- **Domain Model & Architecture Documentation**:
+  - Added **Sandbox Monitor**, **Telemetry Snapshot**, and **Status Line Chain** to `GLOSSARY.md`, recorded [ADR-0004](./docs/adr/0004-official-surface-sandbox-observability.md), and synchronized `README.md`, `README.zh-CN.md`, `docs/architecture.md`, `docs/architecture.zh-CN.md`, and plugin rules.
+
 ## [0.1.2] - 2026-12-26
 
 ### Added

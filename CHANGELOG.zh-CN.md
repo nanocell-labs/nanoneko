@@ -8,6 +8,18 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+### 新增
+
+- **双端官方只读 Sandbox Monitor（Antigravity App + CLI）**：
+  - **跨进程共享 Telemetry Snapshot**：每个存活的 `nanoneko` MCP Server 在 `~/.config/nanoneko/telemetry/instances/<pid>.json` 发布瞬时、严格脱敏的每进程原子快照（事件驱动节流落盘、低频空闲心跳、退出自删与失效 PID 清理），无需后台常驻守护进程，零本地端口监听。
+  - **运行状态、资源占用与实时调用观测**：统一采集 **Core Sandbox** / **OS Sandbox** 运行状态、**Workspace Sync Mode**、**Network Policy Mode** 临时授权域名、**Federated MCP Server** 连接健康度、进程级内存与 CPU（`rss`、`heapUsed`、`arrayBuffers`、滚动 CPU%）、CoW **Overlay** 精确脏文件计数（`+a ~m -d`）、**Composite Snapshot** 数量、**Host Mount** / **Alias Mount** 数量、`/tmp` 字节与节点配额占比、执行中 `ptc`/`exec` 调用（含 `bash -> os` 自动升级与 MCP Elicitation 等待提示）以及 `@nanocell/wasi-host` `AuditEvent` 实时审计流，并对单行摘要中的凭据与密钥自动打码。
+  - **Antigravity App 官方 MCP Apps 面板（`monitor` + `monitor_poll`）**：新增 Lazy 工具 `monitor`，通过单文件、零外部 CDN、默认拒绝 CSP 的 `ui://nanoneko/monitor.html` 同时提供 `aux_pane`（共享单标签 `tabKey: "resourceUri"`）与 `global` 全页视图——支持左右分栏与上下分区拖拽调整、跟随宿主深浅色主题的自定义下拉菜单、自适应轮询（活跃 `500 ms` / 空闲 `2500 ms` / 页面隐藏暂停）以及 BCP-47 双语资源表（`en-US` / `zh-CN`）。仅在客户端 `initialize` 声明 `io.modelcontextprotocol/ui` 时动态暴露 `visibility: ["app"]` 的 `monitor_poll`，保持 Antigravity CLI 工具目录零轮询开销。
+  - **Antigravity CLI 可逆 Status Line Chain 与终端实时监视（`nanoneko-ctl`）**：新增 `nanoneko-ctl status [--watch [ms]] [--json] [--session <id>]` 及 `nanoneko-ctl statusline install|uninstall|status`，通过插件目录外账本 `~/.config/nanoneko/statusline-chain.json` 安全链式包裹既有 `statusLine` 脚本（如用量监视器），底层采用零外部依赖的 `scripts/statusline.mjs`（`neko` 三档宽度自适应输出）。`nanoneko-ctl install` 在交互 TTY 下询问是否启用（支持 `--statusline` / `--no-statusline`），`nanoneko-ctl uninstall` 默认自动还原原状态栏配置（支持 `--keep-statusline` 跳过）。
+- **领域模型与架构文档同步**：
+  - 在 `GLOSSARY.md` 中固化 **Sandbox Monitor**、**Telemetry Snapshot** 与 **Status Line Chain** 术语，新增 [ADR-0004](./docs/adr/0004-official-surface-sandbox-observability.md)，并同步更新中英文 `README`、架构文档与插件规则。
+
 ## [0.1.2] - 2026-12-26
 
 ### 新增

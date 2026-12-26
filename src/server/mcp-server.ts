@@ -73,7 +73,7 @@ export function clientSupportsMcpAppsUi(server: Server): boolean {
 export function createNanonekoMcpServer(
   opts: CreateNanonekoMcpServerOptions = {},
 ): NanonekoMcpServerRuntime {
-  const serverVersion = opts.version ?? '0.1.2';
+  const serverVersion = opts.version ?? '0.2.0';
   const server = new Server(
     {
       name: 'nanoneko-sandbox',
