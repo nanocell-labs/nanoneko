@@ -55,7 +55,9 @@ describe('SessionStart hook handler', () => {
     expect(lines.length).toBeLessThanOrEqual(5);
     expect(step.systemMessage).toContain('root-conv-1');
     expect(step.systemMessage).toContain('~/workspace');
-    expect(step.systemMessage).toContain('preset (exec, grep, glob, diff, requestMount)');
+    expect(step.systemMessage).toContain(
+      'preset (exec, grep, glob, diff, requestMount, sessionInfo, listMounts)',
+    );
     expect(step.systemMessage).not.toContain('commit, discard');
     expect(step.systemMessage).toContain('mcp_nanoneko_sandbox_ptc');
     expect(step.systemMessage).toContain('mcp_nanoneko_sandbox_exec');

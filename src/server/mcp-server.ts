@@ -35,11 +35,8 @@ import {
 } from './tools.js';
 
 export const NANONEKO_SERVER_INSTRUCTIONS =
-  'Nanoneko provides a containerless Nanocell Core Sandbox (QuickJS TS/JS, Monty Python 3, Brush Bash 5 + WASI 0.3), ' +
-  'optional lazy pure-Rust OS Sandbox fallback, transactional CoW snapshots, WASI ToolPacks, a Federated MCP-to-PTC hub, and the Sandbox Console (`monitor`). ' +
-  'Route to `ptc` for >=3-file batch reads/edits, structured JSON/YAML/TOML/CSV/log transforms, or programmatic calls to `ptc.preset.{exec,grep,glob,diff}` / ToolPack WIT / Federated MCP tools (use `ptc_discover` first for unfamiliar namespaces). ' +
-  'Route to `exec` for POSIX/WASI shell pipelines and atomic CoW scripts; use built-in `read_file`/`edit_file` for 1-2 targeted file reads/edits; ' +
-  'keep host-native compiler builds (cargo, dotnet/msbuild, xcodebuild, docker) on Antigravity `run_command`.';
+  'Nanoneko runs a containerless Nanocell Core Sandbox (QuickJS TS/JS, Monty Python 3, Brush Bash 5 + WASI 0.3), optional lazy pure-Rust OS Sandbox, CoW snapshots, WASI ToolPacks, Federated MCP Servers (`ptc.*`), and the Sandbox Console (`monitor`). ' +
+  'Use `ptc` for >=3-file batch tasks, structured data/document transforms, or `ptc.*` composition (`await ptc.<ns>.<fn>(...)` -> `{ ok, data, error }`; call `ptc_discover` first); use `exec` for POSIX/WASI pipelines; keep 1-2 file edits on `read_file`/`edit_file` and host-native builds on `run_command`.';
 
 export interface CreateNanonekoMcpServerOptions {
   readonly version?: string;

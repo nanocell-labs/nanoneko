@@ -2,12 +2,14 @@
 name: nanoneko-sandbox
 description: >-
   Manage nanoneko Copy-on-Write staged experiments, Composite Snapshots,
-  rollback, optional OS Sandbox escalation, dynamic Host Mounts, and Network
-  Policy Modes. Use when running risky refactors, testing destructive shell
-  scripts safely, mounting external directories, or troubleshooting OS Sandbox.
+  rollback, optional OS Sandbox escalation, dynamic Host Mounts, Network
+  Policy Modes, WASI 0.3 ToolPacks, and global sandbox settings. Use when
+  running risky refactors, testing destructive shell scripts safely, mounting
+  external directories, troubleshooting OS Sandbox, or configuring ToolPacks
+  and sandbox settings.
 ---
 
-# Nanoneko Sandbox & Snapshot Operations
+# Nanoneko Sandbox, Snapshots & Configuration
 
 ## 1. Staged CoW Experiments & Snapshots
 
@@ -31,3 +33,13 @@ description: >-
 - To read or modify a directory outside the active **Workspace**, call `mount(action: "request", hostDir: "...", mode: "ro" | "cow", reason: "...")`. Antigravity prompts the user via MCP Elicitation.
 - Overlapping ancestor/descendant mounts automatically preserve the Single-Overlay Invariant via **Alias Mounts**.
 - Use `session(action: "set_network_mode", networkMode: "allow" | "ask" | "bypass" | "deny")` to adjust outbound guest networking.
+
+## 4. WASI ToolPacks & Global Settings
+
+Users can manage optional WASI 0.3 **ToolPacks** (`office`, `typst`, third-party npm packages, or local `nanocell-toolbox.toml` directories) and global settings via either surface with full parity:
+
+- **Antigravity App**: Open the **Sandbox Console** (`monitor` tool → **ToolPacks** and **Settings** tabs) to install, update, filter (`preset` / `commands` / `include` / `exclude`), enable/disable ToolPacks, or edit global settings (such as `ptc.allow_overlay_commit`, `workspace_sync`, `network.mode`, `ui.locale`).
+- **Antigravity CLI (`nanoneko-ctl`)**:
+  - `nanoneko-ctl toolbox list --available` / `install <office|typst|pkg|path>` / `update --check` / `update --all` / `config <id> ...`
+  - `nanoneko-ctl config list` / `get <key>` / `set <key> <value>` / `reset`
+  - `nanoneko-ctl doctor` for full runtime, OS Sandbox, ToolPack, and adoptable MCP diagnostics.

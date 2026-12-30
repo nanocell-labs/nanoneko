@@ -165,8 +165,8 @@ export function handleSessionStartPayload(
   }
 
   const presetTools = allowOverlayCommit
-    ? 'exec, grep, glob, diff, requestMount, commit, discard'
-    : 'exec, grep, glob, diff, requestMount';
+    ? 'exec, grep, glob, diff, requestMount, sessionInfo, listMounts, commit, discard'
+    : 'exec, grep, glob, diff, requestMount, sessionInfo, listMounts';
   const namespaceParts = [`preset (${presetTools})`];
   if (toolboxSummary.length > 0) {
     namespaceParts.push(`toolboxes: ${toolboxSummary.join(', ')}`);
@@ -178,7 +178,7 @@ export function handleSessionStartPayload(
   const systemMessageText = [
     `nanoneko session active: sessionId="${sessionId}", workspace=${wsSummary} (sync=${syncMode}, net=${netMode}).`,
     `Active ptc.* namespaces: ${namespaceParts.join('; ')}.`,
-    `Route to mcp_nanoneko_sandbox_ptc (TS/JS/Python) for >=3-file batch inspection/refactoring, structured JSON/YAML/TOML/CSV/log filtering, or calling ptc.* tools (use ptc_discover first for unfamiliar namespaces).`,
+    `Route to mcp_nanoneko_sandbox_ptc (TS/JS/Python; await ptc.<ns>.<fn>(...) -> { ok, data, error }) for >=3-file batch work, structured data, installed ToolPacks, or federated MCP composition (call ptc_discover first).`,
     `Route to mcp_nanoneko_sandbox_exec for POSIX/WASI pipelines (rg, jq, awk, sed, find, tar, sqlite3, read-only git) and atomic CoW runs; keep host-native builds (cargo, dotnet/msbuild, xcodebuild, docker) on run_command.`,
   ].join('\n');
 
