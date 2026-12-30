@@ -15,11 +15,11 @@ description: >-
 
 This skill prevents test-matrix drift between the live verification skill ([nanoneko-live-verify](../nanoneko-live-verify/SKILL.md)) and the evolving multi-repository upstream architecture behind **Nanocell** and **nanoneko**:
 
-- `.` (`nanoneko` / `@nanocell/agy-nanoneko`): Antigravity plugin, MCP tools, session/mount/network orchestration, federation, hooks, CLI.
-- `../nanocell`: `@nanocell/core`, `@nanocell/native`, `@nanocell/vfs`, `@nanocell/wasi-host`, `@nanocell/runtime-wasm-os`, and Rust crates (`nanocell-brush`, `nanocell-core`, `nanocell-engine`, `nanocell-napi`, `nanocell-os`, `nanocell-vfs`).
+- `.` (`nanoneko` / `@nanocell/agy-nanoneko`): Antigravity plugin, MCP tools (including dual-gated **Sandbox Console** tools), session/mount/network orchestration, local `ptc.preset.*` primitives, persistent **ToolPack** store, shared management services, **Sandbox Monitor** / **Telemetry Snapshot**, federation, hooks, CLI.
+- `../nanocell`: `@nanocell/core`, `@nanocell/native` (bundling `wasm/brush.wasm`, `NativeWitPtcRegistry`, and pure-Rust `crates/nanocell-os`), `@nanocell/vfs`, `@nanocell/wasi-host`, and Rust crates (`nanocell-brush`, `nanocell-core`, `nanocell-engine`, `nanocell-napi`, `nanocell-os`, `nanocell-vfs`).
 - `../nanocell-integrations`: `@nanocell/harness-runtime` (`MountLayout`, `PathMapper`, `buildMirroredPolicy`, `AccessGrantStore`, `WorkspaceSyncMode`).
-- `../wasi-toolbox`: `@nanocell/toolbox` (base WASI 0.3 `.wasm` components + `nanocell-toolbox.toml` manifests) and optional ToolPacks (`@nanocell/toolbox-office`, `@nanocell/toolbox-typst`).
-- `../unkernel`: Wasm-Linux kernel and JS runtime surfaces exercised by `@nanocell/runtime-wasm-os`.
+- `../wasi-toolbox`: `@nanocell/toolbox` (base WASI 0.3 `.wasm` components + `nanocell-toolbox.toml` manifests) and optional **ToolPacks** (`@nanocell/toolbox-office`, `@nanocell/toolbox-typst`).
+- `../unkernel`: Wasm-Linux guest kernel and artifacts executed by pure-Rust `crates/nanocell-os`.
 
 Like `nanoneko-live-verify`, it splits mechanical code extraction from architectural gap judgment to conserve frontier-model quota:
 
@@ -40,8 +40,8 @@ Like `nanoneko-live-verify`, it splits mechanical code extraction from architect
    - `git log -n 1 --format="%h %cs %s" -- .agents/skills/nanoneko-live-verify`
 2. Record the multi-repo version baseline for every repository present on disk:
    - `.` (`nanoneko`): `package.json` versions + `git rev-parse --short HEAD`
-   - Installed live plugin (if present): `~/.gemini/config/plugins/nanoneko/plugin.json`, `node_modules/@nanocell/*/package.json`, `node_modules/unkernel/package.json`, and installed `@nanocell/toolbox/wasm/*.wasm` + manifest presence
-   - `../nanocell`: `git rev-parse --short HEAD` + `packages/{core,runtime-wasm-os}/package.json`
+   - Installed live plugin (if present): `~/.gemini/config/plugins/nanoneko/plugin.json`, `node_modules/@nanocell/*/package.json`, `@nanocell/native/wasm/brush.wasm`, installed `@nanocell/toolbox/wasm/*.wasm` + manifest presence, and `~/.config/nanoneko/toolboxes/`
+   - `../nanocell`: `git rev-parse --short HEAD` + `packages/{core,native}/package.json`
    - `../nanocell-integrations`: `git rev-parse --short HEAD` + `packages/harness-runtime/package.json`
    - `../wasi-toolbox`: `git rev-parse --short HEAD` + `packages/{toolbox,toolbox-office,toolbox-typst}/package.json`
    - `../unkernel`: `git rev-parse --short HEAD` + `package.json`
@@ -53,7 +53,7 @@ Launch 3 parallel subagents via `invoke_subagent` with `TypeName: "self"`, `Mode
 | Worker | Role | Inspection Scope |
 | --- | --- | --- |
 | **Extractor A** | `Helium Nanoneko & Harness Extractor` | `.` (`nanoneko` MCP tools, actions, parameters, session/mount/network/config/federation/hook/CLI/plugin, `test/*.test.ts`, `git log` delta) + `../nanocell-integrations/packages/harness-runtime` (`MountLayout`, `PathMapper`, `buildMirroredPolicy`, `AccessGrantStore`, `test/*.test.ts`, `git log` delta) |
-| **Extractor B** | `Helium Nanocell & Unkernel Extractor` | Installed `@nanocell/{core,native,vfs,wasi-host,runtime-wasm-os}` + `unkernel` vs sibling `../nanocell` (`nanocell-engine` `registry.rs`/`manifest.rs`, `nanocell-core` JS/Py stdlib + `shell_bridge.rs`, `nanocell-vfs` `VfsRwLock`/CoW, `router.ts`, `toolbox-loader.ts`, `runtime-wasm-os` hardening & tests) and `../unkernel` (Node.js OS Sandbox 9p/vsock/network/disk commits) |
+| **Extractor B** | `Helium Nanocell & Unkernel Extractor` | Installed `@nanocell/{core,native,vfs,wasi-host}` vs sibling `../nanocell` (`nanocell-engine` `registry.rs`/`manifest.rs`, `nanocell-core` JS/Py stdlib + `shell_bridge.rs` + `ptc/search.rs`, `nanocell-napi` `wit_ptc` & `os_sandbox`, `nanocell-os`, `nanocell-vfs` `VfsRwLock`/`HostRoVfs`/CoW, `router.ts`, `toolbox-loader.ts`) and `../unkernel` (Wasm-Linux 9P/vsock/network/disk commits) |
 | **Extractor C** | `Helium WASI Toolbox Extractor` | Installed `@nanocell/toolbox` (and any optional ToolPacks) `wasm/*.wasm` + manifests vs sibling `../wasi-toolbox` (`packages/toolbox`, `packages/toolbox-office`, `packages/toolbox-typst` `nanocell-toolbox.toml` manifests, `crates/*`, component merges/splits, presets, CLI/alias & WIT PTC exports, and `git log` delta since installed `@nanocell/toolbox` version) |
 
 Wait reactively for all 3 extractors to return their structured inventories.
