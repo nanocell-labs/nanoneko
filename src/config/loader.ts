@@ -28,6 +28,7 @@ import type {
   OsDistroChoice,
   OsSandboxConfig,
   PreApprovedMountConfig,
+  PtcConfig,
   ResourceLimitsConfig,
   ToolboxConfigEntry,
 } from './schema.js';
@@ -197,6 +198,9 @@ function parseToolboxes(rawToolboxes: TomlTable | undefined): Record<string, Too
 export function createDefaultConfig(): NanonekoConfig {
   return {
     workspaceSync: 'auto-commit',
+    ptc: {
+      allowOverlayCommit: false,
+    },
     os: {
       enabled: true,
       backend: 'auto',
@@ -231,6 +235,7 @@ export function createDefaultConfig(): NanonekoConfig {
 
 interface ParsedPartialConfig {
   workspaceSync?: WorkspaceSyncMode;
+  ptc?: Partial<PtcConfig>;
   os?: Partial<OsSandboxConfig>;
   network?: Partial<NetworkConfig>;
   limits?: Partial<ResourceLimitsConfig>;
@@ -253,6 +258,15 @@ export function parseNanonekoToml(
   const raw = parseToml(tomlText);
 
   const workspaceSync = parseWorkspaceSync(raw.workspace_sync ?? raw.workspaceSync);
+
+  let ptcCfg: Partial<PtcConfig> | undefined;
+  const ptcTable = asTable(raw.ptc);
+  if (ptcTable) {
+    const allowOverlayCommit = asBool(ptcTable.allow_overlay_commit ?? ptcTable.allowOverlayCommit);
+    if (allowOverlayCommit !== undefined) {
+      ptcCfg = { allowOverlayCommit };
+    }
+  }
 
   let osCfg: Partial<OsSandboxConfig> | undefined;
   if (typeof raw.os === 'boolean') {
@@ -337,6 +351,7 @@ export function parseNanonekoToml(
 
   return {
     workspaceSync,
+    ptc: ptcCfg,
     os: osCfg,
     network: networkCfg,
     limits: limitsCfg,
@@ -396,6 +411,9 @@ export function loadNanonekoConfig(opts: LoadNanonekoConfigOptions = {}): Nanone
     merged = {
       configPath: resolvedUserPath,
       workspaceSync: parsed.workspaceSync ?? merged.workspaceSync,
+      ptc: {
+        allowOverlayCommit: parsed.ptc?.allowOverlayCommit ?? merged.ptc.allowOverlayCommit,
+      },
       os: {
         enabled: parsed.os?.enabled ?? merged.os.enabled,
         backend: parsed.os?.backend ?? merged.os.backend,
@@ -571,6 +589,19 @@ export function loadNanonekoConfig(opts: LoadNanonekoConfigOptions = {}): Nanone
         }
       }
 
+      let nextAllowOverlayCommit = merged.ptc.allowOverlayCommit;
+      if (proj.ptc?.allowOverlayCommit === false) {
+        nextAllowOverlayCommit = false;
+      } else if (proj.ptc?.allowOverlayCommit === true) {
+        if (isTrusted) {
+          nextAllowOverlayCommit = true;
+        } else {
+          warnings.push(
+            `Ignored ptc.allow_overlay_commit=true from untrusted project config '${projectConfigPath}'.`,
+          );
+        }
+      }
+
       const nextOsEnabled =
         proj.os?.enabled === false
           ? false
@@ -636,6 +667,9 @@ export function loadNanonekoConfig(opts: LoadNanonekoConfigOptions = {}): Nanone
       merged = {
         ...merged,
         workspaceSync: nextSync,
+        ptc: {
+          allowOverlayCommit: nextAllowOverlayCommit,
+        },
         os: nextOs,
         network: {
           ...merged.network,

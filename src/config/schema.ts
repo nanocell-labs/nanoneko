@@ -62,6 +62,10 @@ export interface OsSandboxConfig {
   readonly memoryMiB?: number;
 }
 
+export interface PtcConfig {
+  readonly allowOverlayCommit: boolean;
+}
+
 export interface ResourceLimitsConfig {
   readonly perToolMemoryBytes: number;
   readonly quickJsMemoryBytes: number;
@@ -75,6 +79,7 @@ export interface ResourceLimitsConfig {
 export interface NanonekoConfig {
   readonly configPath?: string;
   readonly workspaceSync: WorkspaceSyncMode;
+  readonly ptc: PtcConfig;
   readonly os: OsSandboxConfig;
   readonly network: NetworkConfig;
   readonly limits: ResourceLimitsConfig;

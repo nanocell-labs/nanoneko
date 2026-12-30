@@ -45,6 +45,121 @@ export interface RestoreEntryOutcome {
   readonly message?: string;
 }
 
+export interface AdoptableMcpCandidate {
+  readonly serverName: string;
+  readonly scope: 'global' | 'workspace';
+  readonly sourceConfigPath: string;
+  readonly workspaceDir?: string;
+  readonly transport: 'stdio' | 'http';
+  readonly target: string;
+  readonly alreadyDisabledInAgy: boolean;
+}
+
+export interface DiscoverAdoptableMcpOptions {
+  readonly workspaceDir?: string;
+  readonly globalAgyMcpConfigPath?: string;
+  readonly ledger?: HandoffLedger;
+  readonly alreadyConfiguredNames?: ReadonlySet<string>;
+  readonly includeDisabled?: boolean;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly homeDir?: string;
+}
+
+const SELF_SERVER_NAMES = new Set(['nanoneko', 'nanoneko_sandbox', 'sandbox']);
+
+/**
+ * Scan Antigravity's global (`~/.gemini/config/mcp_config.json`) and optional workspace
+ * (`<workspace>/.agents/mcp_config.json`) configs for non-OAuth MCP servers eligible
+ * for reversible **MCP Handoff** into nanoneko PTC federation.
+ *
+ * Fails gracefully if config files are missing or malformed so hooks and CLI status checks
+ * never break on unreadable Antigravity configs.
+ */
+export function discoverAdoptableMcpServers(
+  opts: DiscoverAdoptableMcpOptions = {},
+): AdoptableMcpCandidate[] {
+  const globalPath = path.resolve(
+    opts.globalAgyMcpConfigPath ?? getGlobalAgyMcpConfigPath(opts.env, opts.homeDir),
+  );
+
+  const adoptedKeys = new Set<string>();
+  try {
+    const entries = opts.ledger?.listEntries() ?? [];
+    for (const entry of entries) {
+      adoptedKeys.add(`${canonicalizePath(entry.sourceConfigPath)}::${entry.serverName}`);
+    }
+  } catch {
+    // Ignore corrupt ledger during read-only candidate discovery.
+  }
+
+  const configured = opts.alreadyConfiguredNames ?? new Set<string>();
+  const candidates: AdoptableMcpCandidate[] = [];
+  const seen = new Set<string>();
+
+  const scanFile = (configPath: string, scope: 'global' | 'workspace', workspaceDir?: string) => {
+    if (!fs.existsSync(configPath)) return;
+    let parsed: RawAgyMcpConfig;
+    try {
+      const raw = parseJsonc(fs.readFileSync(configPath, 'utf8'));
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+      parsed = raw as RawAgyMcpConfig;
+    } catch {
+      return;
+    }
+    const servers = parsed.mcpServers;
+    if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return;
+
+    const canonicalConfig = canonicalizePath(configPath);
+    for (const [serverName, rawEntry] of Object.entries(servers)) {
+      if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) continue;
+      if (SELF_SERVER_NAMES.has(serverName)) continue;
+      if (adoptedKeys.has(`${canonicalConfig}::${serverName}`)) continue;
+      if (configured.has(serverName)) continue;
+
+      const rawObj = rawEntry as Record<string, unknown>;
+      const alreadyDisabledInAgy = rawObj.disabled === true;
+      if (alreadyDisabledInAgy && !opts.includeDisabled) continue;
+      if (rawObj.oauth !== undefined || rawObj.authProviderType === 'google_credentials') continue;
+
+      let spec: FederatedMcpServerSpec;
+      try {
+        spec = extractFederatedSpec(serverName, rawObj, workspaceDir);
+      } catch {
+        continue;
+      }
+
+      const dedupeKey = `${scope}:${canonicalConfig}:${serverName}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+
+      candidates.push({
+        serverName,
+        scope,
+        sourceConfigPath: path.resolve(configPath),
+        ...(workspaceDir ? { workspaceDir: path.resolve(workspaceDir) } : {}),
+        transport: spec.type,
+        target:
+          spec.type === 'http' ? spec.url : [spec.command, ...(spec.args ?? [])].join(' ').trim(),
+        alreadyDisabledInAgy,
+      });
+    }
+  };
+
+  scanFile(globalPath, 'global');
+  if (opts.workspaceDir) {
+    const wsDir = path.resolve(opts.workspaceDir);
+    const wsConfigPath = getWorkspaceAgyMcpConfigPath(wsDir);
+    if (canonicalizePath(wsConfigPath) !== canonicalizePath(globalPath)) {
+      scanFile(wsConfigPath, 'workspace', wsDir);
+    }
+  }
+
+  candidates.sort(
+    (a, b) => a.serverName.localeCompare(b.serverName) || a.scope.localeCompare(b.scope),
+  );
+  return candidates;
+}
+
 /**
  * Strip `//`, `/* ... *\/` comments and trailing commas so Antigravity JSONC
  * `mcp_config.json` files parse reliably.

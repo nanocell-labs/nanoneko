@@ -175,6 +175,90 @@ function truncateUtf8(text: string, maxBytes: number): { text: string; truncated
 
 const WINDOWS_ABS_OR_DRIVE_RE = /^[A-Za-z]:(?:[\\/]|$)/;
 
+function shellQuote(arg: string): string {
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
+function escapeRegExpChar(ch: string): string {
+  return ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function globSegmentToRegex(pattern: string): string {
+  let out = '';
+  let i = 0;
+  while (i < pattern.length) {
+    const ch = pattern[i]!;
+    if (ch === '*') {
+      if (pattern[i + 1] === '*') {
+        if (pattern[i + 2] === '/') {
+          out += '(?:.*/)?';
+          i += 3;
+          continue;
+        }
+        out += '.*';
+        i += 2;
+        continue;
+      }
+      out += '[^/]*';
+      i += 1;
+      continue;
+    }
+    if (ch === '?') {
+      out += '[^/]';
+      i += 1;
+      continue;
+    }
+    if (ch === '[') {
+      const close = pattern.indexOf(']', i + 1);
+      if (close > i + 1) {
+        let body = pattern.slice(i + 1, close);
+        if (body.startsWith('!')) body = `^${body.slice(1)}`;
+        out += `[${body.replace(/\\/g, '\\\\')}]`;
+        i = close + 1;
+        continue;
+      }
+    }
+    if (ch === '{') {
+      const close = pattern.indexOf('}', i + 1);
+      if (close > i + 1 && !pattern.slice(i + 1, close).includes('{')) {
+        const parts = pattern
+          .slice(i + 1, close)
+          .split(',')
+          .map((part) => globSegmentToRegex(part));
+        out += `(?:${parts.join('|')})`;
+        i = close + 1;
+        continue;
+      }
+    }
+    out += escapeRegExpChar(ch);
+    i += 1;
+  }
+  return out;
+}
+
+function compileGlobPattern(rawPattern: string): RegExp {
+  const normalized = rawPattern.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+  return new RegExp(`^${globSegmentToRegex(normalized)}$`);
+}
+
+function extractExplicitDotSegments(rawPattern: string): ReadonlySet<string> {
+  const out = new Set<string>();
+  const normalized = rawPattern.replace(/\\/g, '/').replace(/^\.\//, '');
+  for (const seg of normalized.split('/')) {
+    if (
+      seg.length > 1 &&
+      seg.startsWith('.') &&
+      !seg.includes('*') &&
+      !seg.includes('?') &&
+      !seg.includes('[') &&
+      !seg.includes('{')
+    ) {
+      out.add(seg);
+    }
+  }
+  return out;
+}
+
 /**
  * Mirror `OverlayVfs::validate_commit_symlink_target` depth rules for relative targets
  * so escaping symlinks (including `../workspace/...`) are detected identically.
@@ -312,6 +396,7 @@ export class SandboxSession {
       },
     });
 
+    this.registerBuiltinPtcPresets();
     this.registerSingleOverlayMountBridges();
 
     this.layout = new MountLayout(this.cell, {
@@ -1339,6 +1424,528 @@ export class SandboxSession {
       (this.osHost as { policyOptions?: PolicyVfsOptions }).policyOptions = this.livePolicy;
     }
     return scopedView;
+  }
+
+  /**
+   * Run Core Sandbox Bash/WASI directly under the live `PolicyVfs` and active
+   * `NetworkPolicyMode` without triggering `auto-commit` mid-PTC or OS escalation.
+   * Used by local `ptc.preset.exec` and `ptc.preset.grep` primitives so enclosing
+   * `execPtc(..., { atomic: true })` transactions retain strict atomicity.
+   */
+  private async execPresetBash(params: {
+    readonly script: string;
+    readonly cwd?: string;
+    readonly stdin?: string;
+    readonly env?: Record<string, string>;
+    readonly timeoutMs?: number;
+  }): Promise<{
+    readonly exitCode: number;
+    readonly stdout: string;
+    readonly stderr: string;
+    readonly stdoutTruncated: boolean;
+    readonly stderrTruncated: boolean;
+    readonly durationMs: number;
+  }> {
+    this.assertActive();
+    const scopedView = this.syncLivePolicy();
+    const netPolicy = this.network.toNanocellPolicy();
+    const cwd = params.cwd ? this.paths.toGuestPath(params.cwd) : DEFAULT_WORKSPACE_MOUNT;
+    const timeoutMs = this.clampTimeout(params.timeoutMs);
+    const env: Record<string, string> = {
+      HOME: DEFAULT_AGENT_HOME,
+      TMPDIR: DEFAULT_TMP_MOUNT,
+      PATH: '/bin:/usr/bin',
+      ...params.env,
+    };
+
+    if (isNativeVfsAdapter(scopedView.vfs)) {
+      const res = await this.nativeEngine.execBash(scopedView.vfs, params.script, {
+        cwd,
+        env,
+        stdin: params.stdin,
+        timeoutMs,
+        maxOutputBytes: this.config.limits.maxOutputBytes,
+        memoryLimitBytes: this.config.limits.perToolMemoryBytes,
+        allowNetwork: netPolicy.allowNetwork,
+        networkPolicyJson: JSON.stringify(netPolicy),
+        commandBus: this.cell.commandBus,
+        ptcBus: this.cell.ptcBus,
+        ptcToolsDisplayDir: this.cell.ptcToolsDir,
+      });
+      const outTrunc = truncateUtf8(res.stdout, this.config.limits.maxOutputBytes);
+      const errTrunc = truncateUtf8(res.stderr, this.config.limits.maxOutputBytes);
+      return {
+        exitCode: res.exitCode,
+        stdout: outTrunc.text,
+        stderr: errTrunc.text,
+        stdoutTruncated: res.stdoutTruncated || outTrunc.truncated,
+        stderrTruncated: res.stderrTruncated || errTrunc.truncated,
+        durationMs: res.stats.durationMs,
+      };
+    }
+
+    const res = await scopedView.exec(params.script, {
+      cwd,
+      env,
+      stdin: params.stdin,
+      timeoutMs,
+      maxOutputBytes: this.config.limits.maxOutputBytes,
+      allowNetwork: netPolicy.allowNetwork,
+    });
+    const outTrunc = truncateUtf8(res.stdout, this.config.limits.maxOutputBytes);
+    const errTrunc = truncateUtf8(res.stderr, this.config.limits.maxOutputBytes);
+    return {
+      exitCode: res.exitCode,
+      stdout: outTrunc.text,
+      stderr: errTrunc.text,
+      stdoutTruncated: Boolean(res.stdoutTruncated) || outTrunc.truncated,
+      stderrTruncated: Boolean(res.stderrTruncated) || errTrunc.truncated,
+      durationMs: res.durationMs,
+    };
+  }
+
+  private registerBuiltinPtcPresets(): void {
+    this.cell.ptc.registerPreset({
+      name: 'exec',
+      description:
+        'Execute a Bash 5 / WASI 0.3 command inside the Core Sandbox under the active PolicyVfs and Network Policy Mode (brings shell/WASI execution to QuickJS TS/JS and Monty Python).',
+      parameters: {
+        type: 'object',
+        properties: {
+          script: { type: 'string', description: 'Bash 5 script or pipeline to execute' },
+          cwd: {
+            type: 'string',
+            description: 'Optional working directory (guest or host path; defaults to ~/workspace)',
+          },
+          stdin: { type: 'string', description: 'Optional UTF-8 stdin payload' },
+          env: {
+            type: 'object',
+            additionalProperties: { type: 'string' },
+            description: 'Optional extra environment variables',
+          },
+          timeoutMs: {
+            type: 'number',
+            description: 'Optional timeout in milliseconds (clamped to session max)',
+          },
+        },
+        required: ['script'],
+      },
+      execute: async (rawArgs) => {
+        const args = (rawArgs ?? {}) as Record<string, unknown>;
+        const script = typeof args.script === 'string' ? args.script : '';
+        if (!script.trim()) {
+          return PtcReply.error('Missing required non-empty field "script"');
+        }
+        const env: Record<string, string> = {};
+        if (args.env && typeof args.env === 'object' && !Array.isArray(args.env)) {
+          for (const [k, v] of Object.entries(args.env as Record<string, unknown>)) {
+            if (typeof v === 'string') env[k] = v;
+          }
+        }
+        const res = await this.execPresetBash({
+          script,
+          cwd: typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd.trim() : undefined,
+          stdin: typeof args.stdin === 'string' ? args.stdin : undefined,
+          env: Object.keys(env).length > 0 ? env : undefined,
+          timeoutMs:
+            typeof args.timeoutMs === 'number' && Number.isFinite(args.timeoutMs)
+              ? args.timeoutMs
+              : undefined,
+        });
+        return PtcReply.json(res);
+      },
+    });
+
+    this.cell.ptc.registerPreset({
+      name: 'grep',
+      description:
+        'Search workspace or mounted files using sandboxed ripgrep (rg --json) under PolicyVfs and return structured match records.',
+      parameters: {
+        type: 'object',
+        properties: {
+          pattern: { type: 'string', description: 'Regular expression or literal pattern' },
+          path: {
+            type: 'string',
+            description:
+              'Directory or file to search (guest or host path; defaults to ~/workspace)',
+          },
+          glob: {
+            type: 'string',
+            description: 'Optional ripgrep glob filter (for example "*.ts" or "!dist/**")',
+          },
+          fixedStrings: {
+            type: 'boolean',
+            description: 'Match pattern as a literal string (-F)',
+          },
+          caseInsensitive: {
+            type: 'boolean',
+            description: 'Case-insensitive matching (-i)',
+          },
+          maxMatches: {
+            type: 'number',
+            description: 'Maximum total matches to return (default 100, max 1000)',
+          },
+        },
+        required: ['pattern'],
+      },
+      execute: async (rawArgs) => {
+        const args = (rawArgs ?? {}) as Record<string, unknown>;
+        const pattern = typeof args.pattern === 'string' ? args.pattern : '';
+        if (!pattern) {
+          return PtcReply.error('Missing required non-empty field "pattern"');
+        }
+        const targetGuestPath =
+          typeof args.path === 'string' && args.path.trim()
+            ? this.paths.toGuestPath(args.path.trim())
+            : DEFAULT_WORKSPACE_MOUNT;
+        const maxMatches = Math.min(
+          Math.max(
+            1,
+            typeof args.maxMatches === 'number' && Number.isFinite(args.maxMatches)
+              ? Math.floor(args.maxMatches)
+              : 100,
+          ),
+          1000,
+        );
+
+        const cmdParts = ['rg', '--json', '--no-heading'];
+        if (args.fixedStrings === true) cmdParts.push('-F');
+        if (args.caseInsensitive === true) cmdParts.push('-i');
+        if (typeof args.glob === 'string' && args.glob.trim()) {
+          cmdParts.push('-g', shellQuote(args.glob.trim()));
+        }
+        cmdParts.push('--', shellQuote(pattern), shellQuote(targetGuestPath));
+
+        const res = await this.execPresetBash({
+          script: cmdParts.join(' '),
+          cwd: DEFAULT_WORKSPACE_MOUNT,
+        });
+
+        const matches: Array<{
+          path: string;
+          line: number;
+          text: string;
+          submatches: Array<{ text: string; start: number; end: number }>;
+        }> = [];
+        let totalMatches = 0;
+        let truncated = false;
+
+        for (const rawLine of res.stdout.split('\n')) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          let parsed: {
+            type?: string;
+            data?: {
+              path?: { text?: string };
+              line_number?: number;
+              lines?: { text?: string };
+              submatches?: Array<{ match?: { text?: string }; start?: number; end?: number }>;
+            };
+          };
+          try {
+            parsed = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (parsed.type !== 'match' || !parsed.data) continue;
+          totalMatches += 1;
+          if (matches.length >= maxMatches) {
+            truncated = true;
+            continue;
+          }
+          matches.push({
+            path: parsed.data.path?.text ?? '',
+            line: parsed.data.line_number ?? 0,
+            text: (parsed.data.lines?.text ?? '').replace(/\r?\n$/, ''),
+            submatches: (parsed.data.submatches ?? []).map((sm) => ({
+              text: sm.match?.text ?? '',
+              start: sm.start ?? 0,
+              end: sm.end ?? 0,
+            })),
+          });
+        }
+
+        // ripgrep exits 1 on zero matches; exit >= 2 can happen either on real errors
+        // (bad regex, missing/denied target path) or when PolicyVfs denies an excluded secret file
+        // while scanning a directory. Treat exit >= 2 as error only when no matches were found and
+        // the error is not solely skipped secret files inside an accessible directory.
+        if (res.exitCode >= 2 && matches.length === 0) {
+          const errText = res.stderr.trim();
+          const targetAccessible = (() => {
+            try {
+              this.syncLivePolicy().vfs.lstat(targetGuestPath);
+              return true;
+            } catch {
+              return false;
+            }
+          })();
+          const onlyPermissionWarnings =
+            targetAccessible &&
+            errText.length > 0 &&
+            errText
+              .split('\n')
+              .every(
+                (line) => !line.trim() || /permission denied|access denied|eacces/i.test(line),
+              );
+          if (!onlyPermissionWarnings) {
+            return PtcReply.error(errText || `rg failed with exit code ${res.exitCode}`);
+          }
+        }
+
+        return PtcReply.json({
+          pattern,
+          path: targetGuestPath,
+          matches,
+          totalMatches,
+          truncated,
+        });
+      },
+    });
+
+    this.cell.ptc.registerPreset({
+      name: 'glob',
+      description:
+        'Find workspace or mounted file paths matching a glob pattern strictly under PolicyVfs (supports *, **, ?, {a,b}, and [abc]).',
+      parameters: {
+        type: 'object',
+        properties: {
+          pattern: {
+            type: 'string',
+            description: 'Glob pattern relative to cwd (for example "**/*.ts" or "src/*.json")',
+          },
+          cwd: {
+            type: 'string',
+            description: 'Base directory (guest or host path; defaults to ~/workspace)',
+          },
+          includeDirs: {
+            type: 'boolean',
+            description: 'Include matching directories in results (default false)',
+          },
+          includeHidden: {
+            type: 'boolean',
+            description:
+              'Include dot-prefixed entries (default false; PolicyVfs secrets remain denied)',
+          },
+          ignore: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional glob patterns to exclude (for example ["node_modules/**"])',
+          },
+          maxResults: {
+            type: 'number',
+            description: 'Maximum matching paths to return (default 500, max 5000)',
+          },
+        },
+        required: ['pattern'],
+      },
+      execute: async (rawArgs) => {
+        const args = (rawArgs ?? {}) as Record<string, unknown>;
+        const pattern = typeof args.pattern === 'string' ? args.pattern.trim() : '';
+        if (!pattern) {
+          return PtcReply.error('Missing required non-empty field "pattern"');
+        }
+        const baseGuestDir =
+          typeof args.cwd === 'string' && args.cwd.trim()
+            ? this.paths.toGuestPath(args.cwd.trim())
+            : DEFAULT_WORKSPACE_MOUNT;
+        const includeDirs = args.includeDirs === true;
+        const includeHidden = args.includeHidden === true;
+        const maxResults = Math.min(
+          Math.max(
+            1,
+            typeof args.maxResults === 'number' && Number.isFinite(args.maxResults)
+              ? Math.floor(args.maxResults)
+              : 500,
+          ),
+          5000,
+        );
+        const ignoreRegexes = Array.isArray(args.ignore)
+          ? args.ignore
+              .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+              .map((p) => compileGlobPattern(p))
+          : [];
+
+        const matcher = compileGlobPattern(pattern);
+        const explicitDots = extractExplicitDotSegments(pattern);
+        const vfs = this.syncLivePolicy().vfs;
+
+        try {
+          const rootStat = vfs.lstat(baseGuestDir);
+          if (rootStat.type !== 'dir') {
+            return PtcReply.error(`Glob cwd '${baseGuestDir}' is not a directory`);
+          }
+        } catch (err) {
+          return PtcReply.error(
+            `Cannot access glob cwd '${baseGuestDir}': ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+
+        const MAX_VISITED = 50_000;
+        let visited = 0;
+        let truncated = false;
+        const matches: string[] = [];
+        const queue: Array<{ guestDir: string; relDir: string }> = [
+          { guestDir: baseGuestDir, relDir: '' },
+        ];
+
+        while (queue.length > 0) {
+          const current = queue.pop()!;
+          let entries;
+          try {
+            entries = vfs.readdir(current.guestDir);
+          } catch {
+            continue;
+          }
+          for (const entry of entries) {
+            if (visited >= MAX_VISITED) {
+              truncated = true;
+              break;
+            }
+            visited += 1;
+            const name = entry.name;
+            if (!includeHidden && name.startsWith('.') && !explicitDots.has(name)) {
+              continue;
+            }
+            const relPath = current.relDir ? `${current.relDir}/${name}` : name;
+            const childGuestPath = joinPath(current.guestDir, name);
+
+            if (ignoreRegexes.some((re) => re.test(relPath) || re.test(`${relPath}/`))) {
+              continue;
+            }
+
+            let st;
+            try {
+              st = vfs.lstat(childGuestPath);
+            } catch {
+              // Denied by PolicyVfs (for example .env or hard-denied subpath) or transiently missing.
+              continue;
+            }
+
+            if (st.type === 'dir') {
+              if (includeDirs && matcher.test(relPath)) {
+                if (matches.length < maxResults) {
+                  matches.push(relPath);
+                } else {
+                  truncated = true;
+                }
+              }
+              queue.push({ guestDir: childGuestPath, relDir: relPath });
+            } else if (matcher.test(relPath)) {
+              if (matches.length < maxResults) {
+                matches.push(relPath);
+              } else {
+                truncated = true;
+              }
+            }
+          }
+          if (truncated && matches.length >= maxResults) break;
+        }
+
+        matches.sort((a, b) => a.localeCompare(b));
+        return PtcReply.json({
+          cwd: baseGuestDir,
+          pattern,
+          matches,
+          count: matches.length,
+          truncated,
+        });
+      },
+    });
+
+    this.cell.ptc.registerPreset({
+      name: 'diff',
+      description:
+        'Inspect staged Copy-on-Write Overlay changes (read-only) for the active Session.',
+      parameters: {
+        type: 'object',
+        properties: {
+          guestPath: {
+            type: 'string',
+            description: 'Optional guest or host mount path to scope the diff',
+          },
+        },
+      },
+      execute: async (rawArgs) => {
+        const args = (rawArgs ?? {}) as Record<string, unknown>;
+        const guestPath =
+          typeof args.guestPath === 'string' && args.guestPath.trim()
+            ? args.guestPath.trim()
+            : undefined;
+        const groups = this.diffOverlay(guestPath);
+        let added = 0;
+        let modified = 0;
+        let deleted = 0;
+        for (const group of groups) {
+          for (const d of group.diffs) {
+            if (d.kind === 'added') added += 1;
+            else if (d.kind === 'modified') modified += 1;
+            else if (d.kind === 'deleted') deleted += 1;
+          }
+        }
+        return PtcReply.json({
+          workspaceSync: this.workspaceSync,
+          totalChanges: added + modified + deleted,
+          added,
+          modified,
+          deleted,
+          groups,
+        });
+      },
+    });
+
+    // Opt-in overlay mutation primitives: strictly gated behind user-configured
+    // `[ptc] allow_overlay_commit = true` (never enabled by untrusted project configs).
+    if (this.config.ptc.allowOverlayCommit) {
+      this.cell.ptc.registerPreset({
+        name: 'commit',
+        description:
+          'Commit staged Copy-on-Write Overlay changes to host disk (enabled via ptc.allow_overlay_commit = true).',
+        parameters: {
+          type: 'object',
+          properties: {
+            guestPath: {
+              type: 'string',
+              description: 'Optional guest or host mount path scope',
+            },
+          },
+        },
+        execute: async (rawArgs) => {
+          const args = (rawArgs ?? {}) as Record<string, unknown>;
+          const guestPath =
+            typeof args.guestPath === 'string' && args.guestPath.trim()
+              ? args.guestPath.trim()
+              : undefined;
+          const res = this.commitOverlay(guestPath);
+          this.onStateChange?.();
+          return PtcReply.json({ committed: true, ...res });
+        },
+      });
+
+      this.cell.ptc.registerPreset({
+        name: 'discard',
+        description:
+          'Discard staged Copy-on-Write Overlay changes without writing to host disk (enabled via ptc.allow_overlay_commit = true).',
+        parameters: {
+          type: 'object',
+          properties: {
+            guestPath: {
+              type: 'string',
+              description: 'Optional guest or host mount path scope',
+            },
+          },
+        },
+        execute: async (rawArgs) => {
+          const args = (rawArgs ?? {}) as Record<string, unknown>;
+          const guestPath =
+            typeof args.guestPath === 'string' && args.guestPath.trim()
+              ? args.guestPath.trim()
+              : undefined;
+          this.discardOverlay(guestPath);
+          this.onStateChange?.();
+          return PtcReply.json({ discarded: true });
+        },
+      });
+    }
   }
 
   private registerSingleOverlayMountBridges(): void {

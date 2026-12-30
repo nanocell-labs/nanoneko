@@ -27,6 +27,7 @@ describe('config loader and workspace trust', () => {
     });
 
     expect(cfg.workspaceSync).toBe('auto-commit');
+    expect(cfg.ptc.allowOverlayCommit).toBe(false);
     expect(cfg.network.mode).toBe('allow');
     expect(cfg.os.enabled).toBe(true);
     expect(cfg.os.backend).toBe('auto');
@@ -246,5 +247,64 @@ describe('config loader and workspace trust', () => {
       include: undefined,
       exclude: ['pptx'],
     });
+  });
+
+  it('enforces Workspace Trust on ptc.allow_overlay_commit (blocks untrusted widening, allows narrowing and trusted opt-in)', () => {
+    const tmp = makeTempDir('nanoneko-cfg-ptc-trust-');
+    const userConfig = path.join(tmp, 'config.toml');
+    const ws = path.join(tmp, 'repo');
+    fs.mkdirSync(path.join(ws, '.agents'), { recursive: true });
+
+    fs.writeFileSync(userConfig, '[ptc]\nallow_overlay_commit = false\n', 'utf8');
+    fs.writeFileSync(
+      path.join(ws, '.agents', 'nanoneko.toml'),
+      '[ptc]\nallow_overlay_commit = true\n',
+      'utf8',
+    );
+
+    const untrusted = loadNanonekoConfig({
+      configPath: userConfig,
+      workspaceDir: ws,
+      env: {},
+      homeDir: tmp,
+    });
+    expect(untrusted.ptc.allowOverlayCommit).toBe(false);
+    expect(untrusted.warnings.some((w) => w.includes('allow_overlay_commit'))).toBe(true);
+
+    // Untrusted project config MAY narrow global true -> false
+    fs.writeFileSync(userConfig, '[ptc]\nallow_overlay_commit = true\n', 'utf8');
+    fs.writeFileSync(
+      path.join(ws, '.agents', 'nanoneko.toml'),
+      '[ptc]\nallow_overlay_commit = false\n',
+      'utf8',
+    );
+    const narrowed = loadNanonekoConfig({
+      configPath: userConfig,
+      workspaceDir: ws,
+      env: {},
+      homeDir: tmp,
+    });
+    expect(narrowed.ptc.allowOverlayCommit).toBe(false);
+    expect(narrowed.warnings).toHaveLength(0);
+
+    // Trusted project config MAY enable allow_overlay_commit = true
+    fs.writeFileSync(
+      userConfig,
+      `trusted_projects = ["${ws.replace(/\\/g, '/')}"]\n[ptc]\nallow_overlay_commit = false\n`,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(ws, '.agents', 'nanoneko.toml'),
+      '[ptc]\nallow_overlay_commit = true\n',
+      'utf8',
+    );
+    const trusted = loadNanonekoConfig({
+      configPath: userConfig,
+      workspaceDir: ws,
+      env: {},
+      homeDir: tmp,
+    });
+    expect(trusted.ptc.allowOverlayCommit).toBe(true);
+    expect(trusted.warnings).toHaveLength(0);
   });
 });

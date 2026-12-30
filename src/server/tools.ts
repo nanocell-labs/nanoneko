@@ -39,7 +39,7 @@ export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
   {
     name: 'ptc',
     description:
-      'Execute a TypeScript, JavaScript (QuickJS-NG + Oxc), or Python 3 (Monty) Programmatic Tool Calling (PTC) program inside the nanoneko Core Sandbox with access to ~/workspace VFS, ptc.* federated MCP tools, and policy-guarded HTTP. QuickJS globals: fs.readFile(p), fs.readBytes(p), fs.writeFile(p, data), fs.exists(p), fs.stat(p), fs.readdir(p), fs.mkdir(p, {recursive}), fs.rm(p, {recursive, force}), fetch, ptc.* (top-level await & return supported). Monty Python 3: pathlib.Path, open(), requests, import ptc. Prefer for loops, filtering large outputs, and multi-tool orchestration. Keep host-native builds (cargo, dotnet/msbuild, xcodebuild, docker) on run_command.',
+      'Execute a TypeScript, JavaScript (QuickJS-NG + Oxc), or Python 3 (Monty) Programmatic Tool Calling (PTC) program inside the nanoneko Core Sandbox. Dual-purpose engine: (1) standalone local multi-file inspection/refactoring (>=3 files) and structured data transformation/filtering (JSON, YAML, TOML, CSV, logs) so raw payloads stay out of chat context, and (2) programmatic orchestration of ptc.* tools — including built-in policy-enforced ptc.preset.{exec,grep,glob,diff,requestMount} (plus opt-in commit/discard), enabled WASI ToolPack WIT interfaces, and Federated MCP Servers. QuickJS TS/JS: top-level await & return, globals fs.{readFile,readBytes,writeFile,exists,stat,readdir,mkdir,rm}, fetch, ptc.*, plus built-in modules node:fs, node:path, node:url, node:buffer, zod, yaml, toml, papaparse, csv, dayjs, axios, dotenv, uuid, nanoid. Monty Python 3: pathlib, os, json, re, csv, subprocess, requests, urllib, yaml, toml, difflib, dateutil, import ptc. Keep host-native builds (cargo, dotnet/msbuild, xcodebuild, docker) on run_command.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -87,7 +87,7 @@ export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
   {
     name: 'exec',
     description:
-      'Execute a Bash 5 / WASI 0.3 shell pipeline inside the nanoneko Core Sandbox (with optional lazy escalation to OS Sandbox). Ideal for fast POSIX pipelines (rg, jq, awk, sed, find, tar, read-only git) and atomic/CoW sandbox runs. Do NOT use for host-native compiler builds (cargo, dotnet, xcodebuild, docker); use Antigravity run_command for Native Execution.',
+      'Execute a Bash 5 / WASI 0.3 shell pipeline inside the nanoneko Core Sandbox (with optional lazy escalation to OS Sandbox). Ideal for fast single-shot or piped POSIX commands (rg, jq, awk, sed, find, tar, sqlite3, read-only git), atomic CoW scripts, or Linux OS Sandbox fallback. When logic requires multi-file loops, branching, structured parsing/aggregation, or calling ptc.* tools, prefer `ptc` instead. Do NOT use for host-native compiler builds (cargo, dotnet/msbuild, xcodebuild, docker); use Antigravity run_command for Native Execution.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -143,7 +143,7 @@ export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
   {
     name: 'ptc_discover',
     description:
-      'Discover registered ptc.* namespaces, federated MCP tool schemas, BM25 keyword search hits, and TypeScript/Python declarations without executing sandbox code.',
+      'Discover registered ptc.* namespaces (built-in ptc.preset.* primitives, enabled WASI ToolPack WIT interfaces, and Federated MCP Servers), run native Rust BM25 keyword search, and inspect TypeScript/Python declarations without executing sandbox code.',
     inputSchema: {
       type: 'object',
       properties: {
