@@ -6,7 +6,7 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本（Semantic Versioning）](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.3.0] - 2026-12-30
 
 ### 新增
 
@@ -33,6 +33,9 @@
   - 在 PTC、Core Bash（`curl`/`wget`/`xh`）与 OS Sandbox 执行结果中合并 Nanocell `NetworkBlockTracker` 的结构化 `networkBlockedTargets` 与 stderr 诊断，使 `ask` 模式在 WASI CLI stderr 未打印域名时仍稳定输出 `Blocked domains:`。
   - 在 Windows 上通过 `process.execPath` 直接调用 `npm-cli.js`（`shell: false`）执行 ToolPack 安装，消除 Node.js 24+ 下 `nanoneko-ctl toolbox install` 的 `DEP0190` 弃用告警。
   - 向 `ptc_discover(action: "all")` 传入真实路径 `session.cell.ptcToolsDir`（`/home/agent/nanocell/tools`）以兼容 QuickJS `fs` 与 Monty `Path`，并确保即使覆盖 `NANONEKO_CONFIG_DIR` 时仍始终硬拒绝 `~/.config/nanoneko/handoff.json`。
+- **Sandbox Console 主题下拉菜单、宿主字号同步与选项卡数量即时刷新**：
+  - 将设置页、MCP 传输方式与 ToolPack 预设中的所有原生 `<select>` 统一替换为支持视口安全定位与底部自动向上翻转的主题自定义下拉组件，彻底消除 Windows 暗色模式下的白底白字弹出层问题。
+  - 接入 MCP Apps / Antigravity 宿主字体变量（`--font-text-*`、`--font-heading-sm-size`）并将默认字号提升至 `14px`/`13px`/`12px`；在 `monitor` 与 `monitor_poll` 中附带轻量 `consoleCounts`（`{ mcp, toolboxes }`）以实现面板打开即自动展示并实时刷新选项卡数量，同时润色了简体中文 MCP 界面文案。
 
 ## [0.2.0] - 2026-12-27
 

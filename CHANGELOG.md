@@ -6,7 +6,7 @@ All notable changes to `nanoneko` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-30
 
 ### Added
 
@@ -33,6 +33,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Merged structured `networkBlockedTargets` from Nanocell's `NetworkBlockTracker` with stderr diagnostics across PTC, Core Bash (`curl`/`wget`/`xh`), and OS Sandbox executions so `ask` mode consistently surfaces `Blocked domains:` even when WASI CLI stderr omits hostnames.
   - Invoked `npm-cli.js` directly via `process.execPath` (`shell: false`) on Windows in `toolbox-service.ts`, eliminating Node.js 24+ `DEP0190` deprecation warnings during `nanoneko-ctl toolbox install`.
   - Passed concrete `session.cell.ptcToolsDir` (`/home/agent/nanocell/tools`) to `ptc_discover(action: "all")` so advertised stub paths work directly in QuickJS `fs` and Monty `Path`, and ensured `getDefaultHardDenyHostPaths` always protects `~/.config/nanoneko/handoff.json` even when `NANONEKO_CONFIG_DIR` is overridden.
+- **Sandbox Console Dropdowns, Host-Scaled Typography & Eager Tab Counts**:
+  - Replaced all native `<select>` elements across Settings, MCP transport, and ToolPack filters with theme-matched custom dropdowns featuring viewport-safe fixed positioning and automatic upward flip to eliminate Windows dark-mode white-on-white popups.
+  - Adopted MCP Apps / Antigravity host typography CSS tokens (`--font-text-*`, `--font-heading-sm-size`) with comfortable `14px`/`13px`/`12px` fallbacks, returned live `consoleCounts` (`{ mcp, toolboxes }`) in `monitor` and `monitor_poll` so tab badges populate immediately without clicking tabs first, and polished Simplified Chinese MCP wording.
 
 ## [0.2.0] - 2026-12-27
 

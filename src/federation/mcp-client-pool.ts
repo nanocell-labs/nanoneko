@@ -153,7 +153,7 @@ export class McpClientPool {
 
     const task = (async () => {
       const client = new Client(
-        { name: 'nanoneko-federation', version: '0.2.0' },
+        { name: 'nanoneko-federation', version: '0.3.0' },
         { capabilities: {} },
       );
 
