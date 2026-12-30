@@ -174,6 +174,10 @@ describe('Sandbox Console MCP Apps dual-gating, UI resource, hot-sync, and live 
     expect(html).toContain('console_config');
     expect(html).toContain('console_mcp');
     expect(html).toContain('console_toolbox');
+    expect(html).toContain('consoleCounts');
+    expect(html).toContain('data-nk-select');
+    expect(html).toContain('--font-text-md-size');
+    expect(html).not.toMatch(/<select[\s>]/i);
     expect(html).toContain('Sandbox Console');
     expect(html).toContain('沙箱控制台');
     expect(html).toContain('沙箱监视器');
@@ -211,6 +215,7 @@ describe('Sandbox Console MCP Apps dual-gating, UI resource, hot-sync, and live 
     expect(pollRes.isError).toBeFalsy();
     const sc = pollRes.structuredContent as {
       focusedSessionId?: string;
+      consoleCounts?: { mcp: number; toolboxes: number };
       telemetry: {
         totalSessions: number;
         instances: Array<{
@@ -220,6 +225,7 @@ describe('Sandbox Console MCP Apps dual-gating, UI resource, hot-sync, and live 
       };
     };
     expect(sc.focusedSessionId).toBe('app-session-1');
+    expect(sc.consoleCounts).toEqual({ mcp: 0, toolboxes: 0 });
     expect(sc.telemetry.totalSessions).toBe(1);
     const inst = sc.telemetry.instances[0]!;
     expect(inst.sessions[0]!.counters.totalCalls).toBe(1);
@@ -294,6 +300,15 @@ describe('Sandbox Console MCP Apps dual-gating, UI resource, hot-sync, and live 
     expect((afterAddDisc.structuredContent as { namespaces: string[] }).namespaces).toContain(
       'live_echo',
     );
+
+    const afterAddPoll = await client.callTool({
+      name: 'monitor_poll',
+      arguments: { sessionId: 'app-session-1' },
+    });
+    expect(
+      (afterAddPoll.structuredContent as { consoleCounts?: { mcp: number; toolboxes: number } })
+        .consoleCounts,
+    ).toEqual({ mcp: 1, toolboxes: 0 });
 
     const mcpRemove = await client.callTool({
       name: 'console_mcp',
@@ -372,6 +387,15 @@ describe('Sandbox Console MCP Apps dual-gating, UI resource, hot-sync, and live 
         expect.objectContaining({ sessionId: 'app-session-1', status: 'dirty-overlay' }),
       ]),
     );
+
+    const afterTbPoll = await client.callTool({
+      name: 'monitor_poll',
+      arguments: { sessionId: 'app-session-1' },
+    });
+    expect(
+      (afterTbPoll.structuredContent as { consoleCounts?: { mcp: number; toolboxes: number } })
+        .consoleCounts,
+    ).toEqual({ mcp: 0, toolboxes: 1 });
 
     // Staged file must still be intact in the dirty session
     const diffCheck = await client.callTool({

@@ -3,6 +3,7 @@ import type { HostMountMode } from '@nanocell/core';
 import type { WorkspaceSyncMode } from '@nanocell/harness-runtime';
 import { loadNanonekoConfig } from '../config/loader.js';
 import type { NetworkPolicyMode, OsSandboxBackendChoice } from '../config/schema.js';
+import { readGlobalConfigDocument } from '../config/writer.js';
 import type { McpFederationHub } from '../federation/ptc-hub.js';
 import {
   listGlobalConfig,
@@ -1174,6 +1175,30 @@ function formatMonitorSummary(aggregated: AggregatedTelemetry, focusedSessionId?
   return lines.join('\n');
 }
 
+function computeConsoleTabCounts(ctx: ToolDispatchContext): {
+  readonly mcp: number;
+  readonly toolboxes: number;
+} {
+  try {
+    const { document } = readGlobalConfigDocument({
+      configPath: ctx.configPath,
+      env: ctx.env,
+      homeDir: ctx.homeDir,
+    });
+    const configuredMcpCount = Object.keys(document.mcpServers).length;
+    const adoptedMcpCount = ctx.hub.ledger.listEntries().length;
+    const enabledToolboxesCount = Object.values(document.toolboxes).filter(
+      (entry) => entry.enabled,
+    ).length;
+    return {
+      mcp: configuredMcpCount + adoptedMcpCount,
+      toolboxes: enabledToolboxesCount,
+    };
+  } catch {
+    return { mcp: 0, toolboxes: 0 };
+  }
+}
+
 function buildMonitorOutput(
   ctx: ToolDispatchContext,
   sessionReq: { readonly sessionId?: string; readonly workspace?: string },
@@ -1195,6 +1220,7 @@ function buildMonitorOutput(
     : formatMonitorSummary(aggregated, focusedSessionId);
   return okResult(text, {
     ...(focusedSessionId ? { focusedSessionId } : {}),
+    consoleCounts: computeConsoleTabCounts(ctx),
     telemetry: aggregated,
   });
 }

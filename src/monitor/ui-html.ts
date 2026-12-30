@@ -59,6 +59,12 @@ export function renderMonitorHtml(
     --nk-info-bg: rgba(9, 105, 218, 0.11);
     --nk-font-sans: var(--font-sans, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif);
     --nk-font-mono: var(--font-mono, ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace);
+    --nk-font-heading: var(--font-heading-sm-size, 15px);
+    --nk-font-base: var(--font-text-md-size, 14px);
+    --nk-font-sm: var(--font-text-sm-size, 13px);
+    --nk-font-xs: var(--font-text-xs-size, 12px);
+    --nk-font-2xs: 11.5px;
+    --nk-line-base: var(--font-text-md-line-height, 1.5);
     --nk-radius: 6px;
   }
 
@@ -106,8 +112,8 @@ export function renderMonitorHtml(
     background: var(--nk-bg);
     color: var(--nk-text);
     font-family: var(--nk-font-sans);
-    font-size: 13px;
-    line-height: 1.45;
+    font-size: var(--nk-font-base);
+    line-height: var(--nk-line-base);
     -webkit-font-smoothing: antialiased;
   }
 
@@ -194,7 +200,7 @@ export function renderMonitorHtml(
     min-width: 0;
   }
   .title {
-    font-size: 14px;
+    font-size: var(--nk-font-heading);
     font-weight: 600;
     letter-spacing: -0.01em;
     white-space: nowrap;
@@ -203,9 +209,9 @@ export function renderMonitorHtml(
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 1px 6px;
+    padding: 2px 7px;
     border-radius: 4px;
-    font-size: 11px;
+    font-size: var(--nk-font-xs);
     font-weight: 500;
     border: 1px solid var(--nk-border);
     background: var(--nk-surface-alt);
@@ -228,22 +234,26 @@ export function renderMonitorHtml(
 
   select, button, input, textarea {
     font: inherit;
-    font-size: 12px;
+    font-size: var(--nk-font-sm);
     color: var(--nk-text);
     background: var(--nk-surface);
     border: 1px solid var(--nk-border);
     border-radius: 5px;
-    padding: 4px 8px;
+    padding: 5px 9px;
     line-height: 1.4;
   }
+  select option {
+    background: var(--nk-surface);
+    color: var(--nk-text);
+  }
   button {
-    font-size: 11.5px;
-    padding: 3px 8px;
+    font-size: var(--nk-font-sm);
+    padding: 4px 9px;
     cursor: pointer;
   }
   select {
-    font-size: 11.5px;
-    padding: 3px 8px;
+    font-size: var(--nk-font-sm);
+    padding: 4px 9px;
     cursor: pointer;
   }
   select:hover, button:hover:not(:disabled) {
@@ -290,12 +300,12 @@ export function renderMonitorHtml(
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 4px 10px;
+    padding: 5px 11px;
     border-radius: 5px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--nk-muted);
-    font-size: 12px;
+    font-size: var(--nk-font-sm);
     font-weight: 500;
     white-space: nowrap;
   }
@@ -310,8 +320,8 @@ export function renderMonitorHtml(
     font-weight: 600;
   }
   .tab-count {
-    font-size: 10.5px;
-    padding: 0 5px;
+    font-size: var(--nk-font-2xs);
+    padding: 0 6px;
     border-radius: 99px;
     background: var(--nk-surface-alt);
     color: var(--nk-muted);
@@ -332,17 +342,26 @@ export function renderMonitorHtml(
     display: flex;
   }
 
-  /* Custom theme-matched dropdowns (avoids native Windows white <select> popups) */
+  /* Custom theme-matched dropdowns (avoids native Windows white select popups) */
   .dropdown {
     position: relative;
     display: inline-flex;
+  }
+  .dropdown-block {
+    display: flex;
+    width: 100%;
   }
   .dropdown-trigger {
     display: inline-flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    max-width: 190px;
+    max-width: 210px;
+  }
+  .dropdown-block > .dropdown-trigger {
+    width: 100%;
+    max-width: none;
+    padding: 5px 9px;
   }
   .dropdown-label {
     overflow: hidden;
@@ -350,8 +369,8 @@ export function renderMonitorHtml(
     white-space: nowrap;
   }
   .dropdown-caret {
-    width: 10px;
-    height: 10px;
+    width: 12px;
+    height: 12px;
     flex-shrink: 0;
     opacity: 0.72;
     transition: transform 120ms ease;
@@ -365,30 +384,18 @@ export function renderMonitorHtml(
   }
   .dropdown-menu {
     display: none;
-    position: absolute;
-    top: calc(100% + 4px);
-    left: 0;
-    min-width: 100%;
+    position: fixed;
+    min-width: 120px;
     width: max-content;
-    max-width: 280px;
-    max-height: 240px;
+    max-width: 320px;
+    max-height: 260px;
     overflow-y: auto;
     padding: 4px;
     border-radius: var(--nk-radius);
     border: 1px solid var(--nk-border);
     background: var(--nk-surface);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
-    z-index: 40;
-  }
-  .dropdown-menu.align-right {
-    left: auto;
-    right: 0;
-  }
-  @media (min-width: 780px) {
-    .dropdown-menu.align-right-wide {
-      left: auto;
-      right: 0;
-    }
+    z-index: 1000;
   }
   .dropdown.open .dropdown-menu {
     display: flex;
@@ -402,12 +409,12 @@ export function renderMonitorHtml(
     gap: 10px;
     width: 100%;
     text-align: left;
-    padding: 5px 8px;
+    padding: 6px 9px;
     border: 1px solid transparent;
     border-radius: 4px;
     background: transparent;
     color: var(--nk-text);
-    font-size: 12px;
+    font-size: var(--nk-font-sm);
     cursor: pointer;
   }
   .dropdown-option:hover,
@@ -421,7 +428,7 @@ export function renderMonitorHtml(
     font-weight: 600;
   }
   .dropdown-check {
-    font-size: 11px;
+    font-size: var(--nk-font-xs);
     flex-shrink: 0;
     opacity: 0;
   }
@@ -483,20 +490,20 @@ export function renderMonitorHtml(
   }
   .ribbon-title {
     font-weight: 600;
-    font-size: 12.5px;
+    font-size: var(--nk-font-base);
     display: flex;
     align-items: center;
     gap: 6px;
   }
   .ribbon-preview {
-    font-size: 12px;
+    font-size: var(--nk-font-sm);
     color: var(--nk-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .ribbon-wait {
-    font-size: 12px;
+    font-size: var(--nk-font-sm);
     color: var(--nk-warn);
     font-weight: 500;
   }
@@ -578,15 +585,15 @@ export function renderMonitorHtml(
     border-bottom: 1px solid var(--nk-border);
     background: var(--nk-surface-alt);
     font-weight: 600;
-    font-size: 12px;
+    font-size: var(--nk-font-sm);
     flex-shrink: 0;
   }
   .panel-scroll { flex: 1; min-height: 0; overflow-y: auto; }
   #activityPanel { height: 320px; }
   @media (min-width: 780px) {
-    #topologyPanel { flex: var(--nk-p1-grow, 1.15) 1 0%; }
+    #topologyPanel { flex: var(--nk-p1-grow, 1.32) 1 0%; }
     #occupancyPanel { flex: var(--nk-p2-grow, 1.25) 1 0%; }
-    #processesPanel { flex: var(--nk-p3-grow, 0.75) 1 0%; }
+    #processesPanel { flex: var(--nk-p3-grow, 0.58) 1 0%; }
     #activityPanel { flex: 1 1 0%; height: 100%; }
   }
 
@@ -600,8 +607,8 @@ export function renderMonitorHtml(
     border-bottom: 1px solid var(--nk-border);
   }
   .kv-row:last-child { border-bottom: none; }
-  .kv-label { color: var(--nk-muted); font-size: 12px; white-space: nowrap; }
-  .kv-val { font-size: 12px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kv-label { color: var(--nk-muted); font-size: var(--nk-font-sm); white-space: nowrap; }
+  .kv-val { font-size: var(--nk-font-sm); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .metrics-stack { display: flex; flex-direction: column; }
   .metric-band { padding: 8px 10px; border-bottom: 1px solid var(--nk-border); min-width: 0; }
@@ -609,13 +616,13 @@ export function renderMonitorHtml(
   .metric-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
   .metric-inline { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-top: 2px; }
   .metric-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-  .metric-chip { font-size: 11px; color: var(--nk-muted); white-space: nowrap; }
+  .metric-chip { font-size: var(--nk-font-xs); color: var(--nk-muted); white-space: nowrap; }
   .metrics-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); border-bottom: 1px solid var(--nk-border); }
   .metric-cell { padding: 8px 10px; border-right: 1px solid var(--nk-border); min-width: 0; }
   .metric-cell:last-child { border-right: none; }
-  .metric-label { font-size: 11.5px; color: var(--nk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .metric-value { font-size: 15px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
-  .metric-sub { font-size: 11px; color: var(--nk-muted); margin-top: 2px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .metric-label { font-size: var(--nk-font-xs); color: var(--nk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .metric-value { font-size: 16px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
+  .metric-sub { font-size: var(--nk-font-xs); color: var(--nk-muted); margin-top: 2px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .bar-track { height: 5px; border-radius: 3px; background: var(--nk-surface-alt); border: 1px solid var(--nk-border); overflow: hidden; margin-top: 5px; }
   .bar-fill { height: 100%; background: var(--nk-info); transition: width 160ms linear; }
@@ -623,17 +630,17 @@ export function renderMonitorHtml(
   .bar-fill.err { background: var(--nk-err); }
 
   .filters { display: inline-flex; gap: 4px; }
-  .chip { padding: 2px 7px; font-size: 11.5px; border-radius: 4px; background: transparent; border: 1px solid transparent; color: var(--nk-muted); }
+  .chip { padding: 2px 8px; font-size: var(--nk-font-xs); border-radius: 4px; background: transparent; border: 1px solid transparent; color: var(--nk-muted); }
   .chip.active { background: var(--nk-surface); border-color: var(--nk-border); color: var(--nk-text); font-weight: 600; }
 
   .feed { flex: 1; min-height: 0; overflow-y: auto; }
-  .feed-item { padding: 6px 10px; border-bottom: 1px solid var(--nk-border); display: flex; flex-direction: column; gap: 3px; }
+  .feed-item { padding: 7px 10px; border-bottom: 1px solid var(--nk-border); display: flex; flex-direction: column; gap: 3px; }
   .feed-item:last-child { border-bottom: none; }
   .feed-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .feed-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
-  .feed-time { font-size: 11px; color: var(--nk-muted); white-space: nowrap; }
-  .feed-summary { font-size: 12px; color: var(--nk-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .feed-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--nk-muted); }
+  .feed-time { font-size: var(--nk-font-xs); color: var(--nk-muted); white-space: nowrap; }
+  .feed-summary { font-size: var(--nk-font-sm); color: var(--nk-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .feed-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: var(--nk-font-xs); color: var(--nk-muted); }
   .feed-meta span + span::before { content: '·'; margin-right: 10px; opacity: 0.6; }
 
   .proc-row { padding: 7px 10px; border-bottom: 1px solid var(--nk-border); display: flex; flex-direction: column; gap: 4px; }
@@ -641,8 +648,8 @@ export function renderMonitorHtml(
   .proc-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 
   .empty-state { padding: 20px 16px; text-align: center; color: var(--nk-muted); }
-  .empty-state h3 { margin: 0 0 6px; font-size: 13.5px; color: var(--nk-text); }
-  .empty-state p { margin: 0; font-size: 12px; }
+  .empty-state h3 { margin: 0 0 6px; font-size: var(--nk-font-heading); color: var(--nk-text); }
+  .empty-state p { margin: 0; font-size: var(--nk-font-sm); }
 
   .footer {
     display: flex;
@@ -652,19 +659,19 @@ export function renderMonitorHtml(
     gap: 8px;
     padding-top: 6px;
     border-top: 1px solid var(--nk-border);
-    font-size: 11.5px;
+    font-size: var(--nk-font-xs);
     color: var(--nk-muted);
     flex-shrink: 0;
   }
 
   /* ===== MANAGEMENT TABS STYLES (MCP SERVERS / TOOLPACKS / SETTINGS) ===== */
   .notice-bar {
-    padding: 7px 10px;
+    padding: 8px 11px;
     border-radius: var(--nk-radius);
     border: 1px solid var(--nk-border);
     background: var(--nk-info-bg);
     color: var(--nk-text);
-    font-size: 12px;
+    font-size: var(--nk-font-sm);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -679,7 +686,7 @@ export function renderMonitorHtml(
     background: transparent;
     padding: 0 4px;
     color: var(--nk-muted);
-    font-size: 14px;
+    font-size: 15px;
     line-height: 1;
   }
 
@@ -710,7 +717,6 @@ export function renderMonitorHtml(
     border: 1px solid var(--nk-border);
     border-radius: var(--nk-radius);
     background: var(--nk-surface);
-    overflow: hidden;
     flex-shrink: 0;
   }
   .mgmt-card-head {
@@ -719,15 +725,16 @@ export function renderMonitorHtml(
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 10px;
+    padding: 8px 11px;
     background: var(--nk-surface-alt);
     border-bottom: 1px solid var(--nk-border);
+    border-radius: calc(var(--nk-radius) - 1px) calc(var(--nk-radius) - 1px) 0 0;
     font-weight: 600;
-    font-size: 12px;
+    font-size: var(--nk-font-sm);
   }
   .mgmt-list { display: flex; flex-direction: column; }
   .mgmt-item {
-    padding: 10px;
+    padding: 10px 11px;
     border-bottom: 1px solid var(--nk-border);
     display: flex;
     flex-direction: column;
@@ -747,11 +754,11 @@ export function renderMonitorHtml(
     align-items: center;
     gap: 6px;
     font-weight: 600;
-    font-size: 12.5px;
+    font-size: var(--nk-font-base);
     min-width: 0;
   }
   .mgmt-item-sub {
-    font-size: 11.5px;
+    font-size: var(--nk-font-xs);
     color: var(--nk-muted);
     word-break: break-all;
   }
@@ -762,9 +769,9 @@ export function renderMonitorHtml(
     gap: 4px;
   }
   .pill {
-    padding: 1px 6px;
+    padding: 2px 7px;
     border-radius: 4px;
-    font-size: 11px;
+    font-size: var(--nk-font-xs);
     background: var(--nk-surface-alt);
     border: 1px solid var(--nk-border);
     color: var(--nk-text);
@@ -779,24 +786,24 @@ export function renderMonitorHtml(
     border: 1px solid var(--nk-info);
     border-radius: var(--nk-radius);
     background: var(--nk-surface);
-    padding: 10px 12px;
+    padding: 11px 13px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 9px;
     flex-shrink: 0;
   }
   .form-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 8px;
+    gap: 9px;
   }
   .field {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
   }
   .field label {
-    font-size: 11.5px;
+    font-size: var(--nk-font-xs);
     color: var(--nk-muted);
     font-weight: 500;
   }
@@ -804,39 +811,39 @@ export function renderMonitorHtml(
     width: 100%;
   }
   .field textarea {
-    min-height: 54px;
+    min-height: 56px;
     resize: vertical;
   }
 
   .setting-row {
-    padding: 9px 10px;
+    padding: 10px 11px;
     border-bottom: 1px solid var(--nk-border);
     display: grid;
-    grid-template-columns: minmax(180px, 1fr) minmax(170px, 280px);
-    gap: 10px;
+    grid-template-columns: minmax(180px, 1fr) minmax(180px, 290px);
+    gap: 12px;
     align-items: start;
   }
   @media (max-width: 620px) {
     .setting-row { grid-template-columns: 1fr; }
   }
   .setting-row:last-child { border-bottom: none; }
-  .setting-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .setting-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .setting-label {
     font-weight: 500;
-    font-size: 12.5px;
+    font-size: var(--nk-font-base);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }
-  .setting-desc { font-size: 11.5px; color: var(--nk-muted); }
+  .setting-desc { font-size: var(--nk-font-xs); color: var(--nk-muted); }
   .setting-warn {
     margin-top: 4px;
-    padding: 5px 8px;
+    padding: 6px 9px;
     border-radius: 4px;
     background: var(--nk-warn-bg);
     color: var(--nk-warn);
-    font-size: 11.5px;
+    font-size: var(--nk-font-xs);
   }
   .setting-control {
     display: flex;
@@ -855,7 +862,7 @@ export function renderMonitorHtml(
     align-items: center;
     gap: 8px;
     cursor: pointer;
-    font-size: 12px;
+    font-size: var(--nk-font-sm);
   }
   .toggle-wrap input[type="checkbox"] {
     width: 15px;
@@ -970,7 +977,7 @@ export function renderMonitorHtml(
   <!-- TAB 2: FEDERATED MCP SERVERS & HANDOFF -->
   <div id="tabMcp" class="tab-view" role="tabpanel">
     <div class="mgmt-bar">
-      <span id="mcpPathMeta" class="mono" style="font-size:11.5px;color:var(--nk-muted);"></span>
+      <span id="mcpPathMeta" class="mono" style="font-size:var(--nk-font-xs);color:var(--nk-muted);"></span>
       <div class="mgmt-actions">
         <button type="button" id="mcpAddToggleBtn" class="btn-primary"></button>
         <button type="button" id="mcpRefreshBtn"></button>
@@ -982,7 +989,7 @@ export function renderMonitorHtml(
   <!-- TAB 3: WASI 0.3 TOOLPACKS -->
   <div id="tabToolboxes" class="tab-view" role="tabpanel">
     <div class="mgmt-bar">
-      <span id="tbStoreMeta" class="mono" style="font-size:11.5px;color:var(--nk-muted);"></span>
+      <span id="tbStoreMeta" class="mono" style="font-size:var(--nk-font-xs);color:var(--nk-muted);"></span>
       <div class="mgmt-actions">
         <button type="button" id="tbCheckUpdatesBtn"></button>
         <button type="button" id="tbUpdateAllBtn"></button>
@@ -996,7 +1003,7 @@ export function renderMonitorHtml(
   <!-- TAB 4: GLOBAL SETTINGS -->
   <div id="tabSettings" class="tab-view" role="tabpanel">
     <div class="mgmt-bar">
-      <span id="settingsPathMeta" class="mono" style="font-size:11.5px;color:var(--nk-muted);"></span>
+      <span id="settingsPathMeta" class="mono" style="font-size:var(--nk-font-xs);color:var(--nk-muted);"></span>
       <div class="mgmt-actions">
         <button type="button" id="settingsSaveBtn" class="btn-primary"></button>
         <button type="button" id="settingsResetBtn" class="btn-danger"></button>
@@ -1027,6 +1034,7 @@ export function renderMonitorHtml(
   const pendingRpcs = new Map();
 
   // Management tabs state
+  let tabCounts = { mcp: null, toolboxes: null };
   let mcpState = null;
   let mcpFormOpen = false;
   let mcpEditingName = null;
@@ -1043,6 +1051,20 @@ export function renderMonitorHtml(
   let settingsState = null;
   let settingsDraft = {};
   let settingsBusy = false;
+
+  function setMcpState(next) {
+    mcpState = next;
+    if (mcpState) {
+      tabCounts.mcp = (mcpState.configuredServers?.length || 0) + (mcpState.adoptedServers?.length || 0);
+    }
+  }
+
+  function setTbState(next) {
+    tbState = next;
+    if (tbState) {
+      tabCounts.toolboxes = (tbState.installed || []).filter((x) => x.enabled).length;
+    }
+  }
 
   function resolveLocale(raw) {
     if (!raw || typeof raw !== 'string') return '';
@@ -1185,8 +1207,19 @@ export function renderMonitorHtml(
 
   function ingestToolPayload(structured) {
     if (!structured || typeof structured !== 'object') return;
+    if (structured.consoleCounts && typeof structured.consoleCounts === 'object') {
+      if (typeof structured.consoleCounts.mcp === 'number') {
+        tabCounts.mcp = structured.consoleCounts.mcp;
+      }
+      if (typeof structured.consoleCounts.toolboxes === 'number') {
+        tabCounts.toolboxes = structured.consoleCounts.toolboxes;
+      }
+    }
     const agg = structured.telemetry || structured;
-    if (!agg || !Array.isArray(agg.instances)) return;
+    if (!agg || !Array.isArray(agg.instances)) {
+      updateTabChrome();
+      return;
+    }
     latestData = structured;
     if (agg.activeCallsCount > 0) {
       lastCallActivityMs = Date.now();
@@ -1270,13 +1303,98 @@ export function renderMonitorHtml(
   });
 
   function closeAllDropdowns() {
-    for (const id of ['sessionDropdown', 'localeDropdown']) {
-      const dd = document.getElementById(id);
-      if (!dd) continue;
+    for (const dd of document.querySelectorAll('.dropdown.open')) {
       dd.classList.remove('open');
       const trig = dd.querySelector('.dropdown-trigger');
       if (trig) trig.setAttribute('aria-expanded', 'false');
     }
+  }
+
+  function positionDropdownMenu(dd) {
+    const trig = dd.querySelector('.dropdown-trigger');
+    const menu = dd.querySelector('.dropdown-menu');
+    if (!trig || !menu) return;
+    const rect = trig.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const gap = 4;
+
+    menu.style.minWidth = Math.round(rect.width) + 'px';
+    menu.style.maxWidth = Math.min(320, Math.max(160, vw - 16)) + 'px';
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    menu.style.maxHeight = '260px';
+
+    const menuRect = menu.getBoundingClientRect();
+    const menuW = Math.max(menuRect.width, rect.width);
+    const menuH = Math.min(menuRect.height || 200, 260);
+    const alignRight =
+      menu.classList.contains('align-right') ||
+      (menu.classList.contains('align-right-wide') && vw >= 780);
+
+    let left = alignRight ? rect.right - menuW : rect.left;
+    left = Math.max(8, Math.min(left, vw - menuW - 8));
+
+    const spaceBelow = vh - rect.bottom - gap - 8;
+    const spaceAbove = rect.top - gap - 8;
+    let top;
+    if (spaceBelow >= menuH || spaceBelow >= spaceAbove) {
+      top = rect.bottom + gap;
+      menu.style.maxHeight = Math.max(100, Math.min(260, Math.floor(spaceBelow))) + 'px';
+    } else {
+      const availH = Math.max(100, Math.min(260, Math.floor(spaceAbove)));
+      menu.style.maxHeight = availH + 'px';
+      const actualH = Math.min(menuRect.height || availH, availH);
+      top = Math.max(8, rect.top - gap - actualH);
+    }
+
+    menu.style.left = Math.round(left) + 'px';
+    menu.style.top = Math.round(top) + 'px';
+  }
+
+  function openDropdown(dd) {
+    const trig = dd.querySelector('.dropdown-trigger');
+    dd.classList.add('open');
+    if (trig) trig.setAttribute('aria-expanded', 'true');
+    positionDropdownMenu(dd);
+  }
+
+  function renderCustomDropdown(opts) {
+    const options = opts.options || [];
+    const currentVal = String(opts.value ?? '');
+    const active = options.find((o) => String(o.value) === currentVal) || options[0];
+    const activeVal = active ? String(active.value) : currentVal;
+    const activeLabel = active ? active.label : '';
+    const hiddenAttrs = [
+      'type="hidden"',
+      opts.name ? 'name="' + esc(opts.name) + '"' : '',
+      opts.id ? 'id="' + esc(opts.id) + '"' : '',
+      opts.settingKey ? 'data-setting-key="' + esc(opts.settingKey) + '"' : '',
+      'value="' + esc(activeVal) + '"',
+    ].filter(Boolean).join(' ');
+
+    return (
+      '<div class="dropdown' + (opts.fullWidth !== false ? ' dropdown-block' : '') + '" data-nk-select="1">' +
+        '<input ' + hiddenAttrs + ' />' +
+        '<button type="button" class="dropdown-trigger" aria-haspopup="listbox" aria-expanded="false">' +
+          '<span class="dropdown-label">' + esc(activeLabel) + '</span>' +
+          '<svg class="dropdown-caret" viewBox="0 0 12 12" fill="none" aria-hidden="true">' +
+            '<path d="M2.5 4.25L6 7.75L9.5 4.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+          '</svg>' +
+        '</button>' +
+        '<div class="dropdown-menu' + (opts.alignRight ? ' align-right' : '') + '" role="listbox">' +
+          options.map((o) => {
+            const val = String(o.value);
+            const isSel = val === activeVal;
+            return '<button type="button" role="option" aria-selected="' + (isSel ? 'true' : 'false') +
+              '" class="dropdown-option' + (isSel ? ' selected' : '') + '" data-value="' + esc(val) + '">' +
+              '<span class="dropdown-label">' + esc(o.label) + '</span>' +
+              '<span class="dropdown-check" aria-hidden="true">✓</span>' +
+            '</button>';
+          }).join('') +
+        '</div>' +
+      '</div>'
+    );
   }
 
   function renderDropdownMenu(menuEl, labelEl, options, selectedValue) {
@@ -1354,15 +1472,13 @@ export function renderMonitorHtml(
     document.getElementById('tabSettings').classList.toggle('active', activeTab === 'settings');
 
     const mcpCountEl = document.getElementById('tabCountMcp');
-    if (mcpState) {
-      const n = (mcpState.configuredServers?.length || 0) + (mcpState.adoptedServers?.length || 0);
-      mcpCountEl.textContent = String(n);
+    if (tabCounts.mcp !== null) {
+      mcpCountEl.textContent = String(tabCounts.mcp);
       mcpCountEl.classList.remove('hidden');
     }
     const tbCountEl = document.getElementById('tabCountToolboxes');
-    if (tbState) {
-      const n = (tbState.installed || []).filter((x) => x.enabled).length;
-      tbCountEl.textContent = String(n);
+    if (tabCounts.toolboxes !== null) {
+      tbCountEl.textContent = String(tabCounts.toolboxes);
       tbCountEl.classList.remove('hidden');
     }
   }
@@ -1675,7 +1791,7 @@ export function renderMonitorHtml(
       : trimmed.map((it) =>
           '<div class="feed-item">' +
             '<div class="feed-top">' +
-              '<div class="feed-tags">' + it.badge + '<span class="mono" style="font-size:12px;font-weight:600">' + esc(it.tag) + '</span></div>' +
+              '<div class="feed-tags">' + it.badge + '<span class="mono" style="font-size:var(--nk-font-sm);font-weight:600">' + esc(it.tag) + '</span></div>' +
               '<span class="feed-time mono">' + esc(fmtClock(it.ts)) + '</span>' +
             '</div>' +
             (it.summary ? '<div class="feed-summary mono">' + esc(it.summary) + '</div>' : '') +
@@ -1722,7 +1838,7 @@ export function renderMonitorHtml(
     try {
       const res = await callConsoleTool('console_mcp', { action: 'status' });
       if (res && res.structuredContent && res.structuredContent.snapshot) {
-        mcpState = res.structuredContent.snapshot;
+        setMcpState(res.structuredContent.snapshot);
       } else if (res && res.isError) {
         showNotice('err', t('common.errorPrefix', { message: extractErrorText(res, 'Failed to load MCP servers') }));
       }
@@ -1770,17 +1886,22 @@ export function renderMonitorHtml(
       const transport = mcpFormTransport;
       parts.push(
         '<form id="mcpServerForm" class="form-panel">' +
-          '<div style="font-weight:600;font-size:12.5px">' +
+          '<div style="font-weight:600;font-size:var(--nk-font-base)">' +
             esc(editing ? t('mcp.formTitleEdit', { name: editing.name }) : t('mcp.formTitleAdd')) +
           '</div>' +
           '<div class="form-grid">' +
             '<div class="field"><label>' + esc(t('mcp.fieldName')) + '</label>' +
               '<input type="text" name="name" class="mono" required ' + (editing ? 'readonly ' : '') + 'value="' + esc(editing ? editing.name : '') + '" placeholder="my_mcp" /></div>' +
             '<div class="field"><label>' + esc(t('mcp.fieldTransport')) + '</label>' +
-              '<select name="type" id="mcpTransportSelect">' +
-                '<option value="stdio"' + (transport === 'stdio' ? ' selected' : '') + '>stdio</option>' +
-                '<option value="http"' + (transport === 'http' ? ' selected' : '') + '>http</option>' +
-              '</select></div>' +
+              renderCustomDropdown({
+                name: 'type',
+                id: 'mcpTransportSelect',
+                value: transport,
+                options: [
+                  { value: 'stdio', label: 'stdio' },
+                  { value: 'http', label: 'http' },
+                ],
+              }) + '</div>' +
             '<div class="field"><label>' + esc(t('mcp.fieldDescription')) + '</label>' +
               '<input type="text" name="description" value="' + esc(spec?.description || '') + '" /></div>' +
             '<div class="field"><label>' + esc(t('mcp.fieldTimeout')) + '</label>' +
@@ -1939,7 +2060,7 @@ export function renderMonitorHtml(
     try {
       const res = await callConsoleTool('console_toolbox', { action: 'list' });
       if (res && res.structuredContent && res.structuredContent.list) {
-        tbState = res.structuredContent.list;
+        setTbState(res.structuredContent.list);
       } else if (res && res.isError) {
         showNotice('err', t('common.errorPrefix', { message: extractErrorText(res, 'Failed to load ToolPacks') }));
       }
@@ -1972,7 +2093,7 @@ export function renderMonitorHtml(
     if (tbCustomFormOpen) {
       parts.push(
         '<form id="tbCustomForm" class="form-panel">' +
-          '<div style="font-weight:600;font-size:12.5px">' + esc(t('tb.customFormTitle')) + '</div>' +
+          '<div style="font-weight:600;font-size:var(--nk-font-base)">' + esc(t('tb.customFormTitle')) + '</div>' +
           '<div class="form-grid">' +
             '<div class="field"><label>' + esc(t('tb.customSpecifier')) + '</label>' +
               '<input type="text" name="specifier" class="mono" required placeholder="@acme/toolbox-custom or /path/to/pack" /></div>' +
@@ -2036,23 +2157,25 @@ export function renderMonitorHtml(
                 (descText ? '<div class="mgmt-item-sub">' + esc(descText) + '</div>' : '') +
                 (tb.error ? '<div class="mgmt-item-sub" style="color:var(--nk-err)">' + esc(tb.error) + '</div>' : '') +
                 (tb.allCommands && tb.allCommands.length > 0
-                  ? '<div class="pill-row"><span style="font-size:11px;color:var(--nk-muted)">' + esc(t('tb.cliLabel')) + ':</span>' +
+                  ? '<div class="pill-row"><span style="font-size:var(--nk-font-xs);color:var(--nk-muted)">' + esc(t('tb.cliLabel')) + ':</span>' +
                       tb.allCommands.map((c) => '<span class="pill mono">' + esc(c) + '</span>').join('') + '</div>'
                   : '') +
                 (tb.witNamespaces && tb.witNamespaces.length > 0
-                  ? '<div class="pill-row"><span style="font-size:11px;color:var(--nk-muted)">' + esc(t('tb.witLabel')) + ':</span>' +
+                  ? '<div class="pill-row"><span style="font-size:var(--nk-font-xs);color:var(--nk-muted)">' + esc(t('tb.witLabel')) + ':</span>' +
                       tb.witNamespaces.map((ns) => '<span class="pill wit mono">ptc.' + esc(ns) + '.*</span>').join('') + '</div>'
                   : '') +
                 (filterOpen
                   ? '<form class="form-panel tb-filter-form" data-id="' + esc(tb.id) + '" style="margin-top:4px">' +
                       '<div class="form-grid">' +
                         '<div class="field"><label>' + esc(t('tb.presetLabel')) + '</label>' +
-                          '<select name="preset">' +
-                            '<option value="">' + esc(t('tb.presetAll')) + '</option>' +
-                            (tb.availablePresets || []).map((p) =>
-                              '<option value="' + esc(p) + '"' + (tb.preset === p ? ' selected' : '') + '>' + esc(p) + '</option>'
-                            ).join('') +
-                          '</select></div>' +
+                          renderCustomDropdown({
+                            name: 'preset',
+                            value: tb.preset || '',
+                            options: [
+                              { value: '', label: t('tb.presetAll') },
+                              ...(tb.availablePresets || []).map((p) => ({ value: p, label: p })),
+                            ],
+                          }) + '</div>' +
                         '<div class="field"><label>' + esc(t('tb.commandsFilterLabel')) + '</label>' +
                           '<input type="text" name="commands" class="mono" value="' + esc((tb.commandsFilter || []).join(', ')) + '" placeholder="pdf, xlsx" /></div>' +
                         '<div class="field"><label>' + esc(t('tb.includeLabel')) + '</label>' +
@@ -2139,8 +2262,10 @@ export function renderMonitorHtml(
     }
     if (entry.type === 'enum') {
       const opts = entry.key === 'os.distro' ? ['', ...(entry.enumValues || [])] : (entry.enumValues || []);
-      return '<select data-setting-key="' + esc(entry.key) + '">' +
-        opts.map((opt) => {
+      return renderCustomDropdown({
+        settingKey: entry.key,
+        value: String(val ?? ''),
+        options: opts.map((opt) => {
           const label = opt === ''
             ? t('common.none')
             : entry.key === 'ui.locale' && opt === 'auto'
@@ -2148,9 +2273,9 @@ export function renderMonitorHtml(
               : entry.key === 'ui.locale' && CATALOGS[opt] && CATALOGS[opt]._localeName
                 ? CATALOGS[opt]._localeName + ' (' + opt + ')'
                 : opt;
-          return '<option value="' + esc(opt) + '"' + (String(val ?? '') === opt ? ' selected' : '') + '>' + esc(label) + '</option>';
-        }).join('') +
-      '</select>';
+          return { value: opt, label };
+        }),
+      });
     }
     if (entry.type === 'integer') {
       return '<input type="number" class="mono" data-setting-key="' + esc(entry.key) + '" value="' + esc(val ?? '') + '"' +
@@ -2202,7 +2327,7 @@ export function renderMonitorHtml(
             '<div class="setting-meta">' +
               '<div class="setting-label">' +
                 '<span>' + esc(displayLabel) + '</span>' +
-                '<span class="mono" style="font-size:11px;color:var(--nk-muted)">' + esc(entry.key) + '</span>' +
+                '<span class="mono" style="font-size:var(--nk-font-xs);color:var(--nk-muted)">' + esc(entry.key) + '</span>' +
                 (entry.isOverridden ? '<span class="badge info">' + esc(t('settings.overrideBadge')) + '</span>' : '') +
               '</div>' +
               '<div class="setting-desc">' + esc(displayDesc) + '</div>' +
@@ -2259,8 +2384,7 @@ export function renderMonitorHtml(
       const willOpen = !dd.classList.contains('open');
       closeAllDropdowns();
       if (willOpen) {
-        dd.classList.add('open');
-        trig.setAttribute('aria-expanded', 'true');
+        openDropdown(dd);
       }
     });
     menu.addEventListener('click', (e) => {
@@ -2278,8 +2402,7 @@ export function renderMonitorHtml(
         e.preventDefault();
         if (!dd.classList.contains('open')) {
           closeAllDropdowns();
-          dd.classList.add('open');
-          trig.setAttribute('aria-expanded', 'true');
+          openDropdown(dd);
         }
         const items = Array.from(menu.querySelectorAll('.dropdown-option'));
         if (items.length === 0) return;
@@ -2290,7 +2413,71 @@ export function renderMonitorHtml(
     });
   }
 
-  document.addEventListener('click', () => closeAllDropdowns());
+  // Delegated handler for all theme-matched [data-nk-select] form & settings dropdowns
+  document.addEventListener('click', (e) => {
+    const nkSelect = e.target.closest && e.target.closest('.dropdown[data-nk-select]');
+    if (!nkSelect) {
+      closeAllDropdowns();
+      return;
+    }
+    const opt = e.target.closest('.dropdown-option');
+    if (opt) {
+      e.stopPropagation();
+      const val = opt.getAttribute('data-value') ?? '';
+      const hiddenInput = nkSelect.querySelector('input[type="hidden"]');
+      const labelEl = nkSelect.querySelector('.dropdown-trigger .dropdown-label');
+      const optLabel = opt.querySelector('.dropdown-label')?.textContent || val;
+      if (labelEl) labelEl.textContent = optLabel;
+      for (const item of nkSelect.querySelectorAll('.dropdown-option')) {
+        const isSel = item === opt;
+        item.classList.toggle('selected', isSel);
+        item.setAttribute('aria-selected', isSel ? 'true' : 'false');
+      }
+      closeAllDropdowns();
+      if (hiddenInput && hiddenInput.value !== val) {
+        hiddenInput.value = val;
+        hiddenInput.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return;
+    }
+    const trig = e.target.closest('.dropdown-trigger');
+    if (trig) {
+      e.stopPropagation();
+      const willOpen = !nkSelect.classList.contains('open');
+      closeAllDropdowns();
+      if (willOpen) {
+        openDropdown(nkSelect);
+      }
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const nkSelect = e.target.closest && e.target.closest('.dropdown[data-nk-select]');
+    if (!nkSelect) return;
+    const trig = nkSelect.querySelector('.dropdown-trigger');
+    const menu = nkSelect.querySelector('.dropdown-menu');
+    if (e.key === 'Escape') {
+      closeAllDropdowns();
+      if (trig) trig.focus();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!nkSelect.classList.contains('open')) {
+        closeAllDropdowns();
+        openDropdown(nkSelect);
+      }
+      const items = menu ? Array.from(menu.querySelectorAll('.dropdown-option')) : [];
+      if (items.length === 0) return;
+      const idx = items.indexOf(document.activeElement);
+      const nextIdx = idx < 0 ? 0 : (idx + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length;
+      items[nextIdx].focus();
+    }
+  });
+
+  document.addEventListener('scroll', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.dropdown-menu')) return;
+    closeAllDropdowns();
+  }, true);
+  window.addEventListener('resize', () => closeAllDropdowns());
 
   wireDropdown('sessionDropdown', 'sessionTrigger', 'sessionMenu', (val) => {
     selectedSessionId = val;
@@ -2394,7 +2581,7 @@ export function renderMonitorHtml(
       if (res && res.isError) {
         showNotice('err', t('common.errorPrefix', { message: extractErrorText(res, 'Save failed') }));
       } else {
-        mcpState = res.structuredContent?.snapshot || mcpState;
+        setMcpState(res.structuredContent?.snapshot || mcpState);
         mcpFormOpen = false;
         mcpEditingName = null;
         showNotice('ok', t('common.savedNotice', { path: mcpState?.configPath || 'config.toml' }));
@@ -2441,13 +2628,13 @@ export function renderMonitorHtml(
       } else if (action === 'enable' || action === 'disable' || action === 'remove' || action === 'release') {
         res = await callConsoleTool('console_mcp', { action, name });
         if (!res?.isError && res?.structuredContent?.snapshot) {
-          mcpState = res.structuredContent.snapshot;
+          setMcpState(res.structuredContent.snapshot);
           showNotice('ok', extractErrorText(res, 'Updated'));
         }
       } else if (action === 'restore') {
         res = await callConsoleTool('console_mcp', { action: 'restore' });
         if (!res?.isError && res?.structuredContent?.snapshot) {
-          mcpState = res.structuredContent.snapshot;
+          setMcpState(res.structuredContent.snapshot);
           showNotice('ok', extractErrorText(res, 'Restored'));
         }
       } else if (action === 'adopt-disable' || action === 'adopt-keep') {
@@ -2459,7 +2646,7 @@ export function renderMonitorHtml(
           sourceConfigPath: btn.getAttribute('data-src') || undefined,
         });
         if (!res?.isError && res?.structuredContent?.snapshot) {
-          mcpState = res.structuredContent.snapshot;
+          setMcpState(res.structuredContent.snapshot);
           showNotice('ok', extractErrorText(res, 'Adopted'));
         }
       }
@@ -2506,7 +2693,7 @@ export function renderMonitorHtml(
     renderToolboxesTab();
     try {
       const res = await callConsoleTool('console_toolbox', { action: 'update', all: true });
-      if (res?.structuredContent?.list) tbState = res.structuredContent.list;
+      if (res?.structuredContent?.list) setTbState(res.structuredContent.list);
       tbUpdateChecks = {};
       if (res?.isError) {
         showNotice('err', extractErrorText(res, 'Update failed'));
@@ -2539,7 +2726,7 @@ export function renderMonitorHtml(
         if (res?.isError) {
           showNotice('err', extractErrorText(res, 'Install failed'));
         } else {
-          if (res?.structuredContent?.list) tbState = res.structuredContent.list;
+          if (res?.structuredContent?.list) setTbState(res.structuredContent.list);
           tbCustomFormOpen = false;
           maybeShowReloadNotice(res?.structuredContent?.reloadOutcomes, extractErrorText(res, 'Installed'));
         }
@@ -2572,7 +2759,7 @@ export function renderMonitorHtml(
         if (res?.isError) {
           showNotice('err', extractErrorText(res, 'Config failed'));
         } else {
-          if (res?.structuredContent?.list) tbState = res.structuredContent.list;
+          if (res?.structuredContent?.list) setTbState(res.structuredContent.list);
           tbFilterOpenId = null;
           maybeShowReloadNotice(res?.structuredContent?.reloadOutcomes, extractErrorText(res, 'Saved'));
         }
@@ -2618,7 +2805,7 @@ export function renderMonitorHtml(
       } else if (action === 'enable' || action === 'disable' || action === 'uninstall') {
         res = await callConsoleTool('console_toolbox', { action, id });
       }
-      if (res?.structuredContent?.list) tbState = res.structuredContent.list;
+      if (res?.structuredContent?.list) setTbState(res.structuredContent.list);
       if (res?.isError) {
         showNotice('err', extractErrorText(res, 'Action failed'));
       } else if (res) {
@@ -2739,7 +2926,7 @@ export function renderMonitorHtml(
     const MIN_PANEL_H = 84;
     const MAX_NARROW_H = 900;
     const DEFAULT_LEFT_PCT = 37;
-    const DEFAULT_GROWS = [1.15, 1.25, 0.75];
+    const DEFAULT_GROWS = [1.32, 1.25, 0.58];
 
     const rootStyle = document.documentElement.style;
     const gridEl = document.getElementById('contentGrid');
