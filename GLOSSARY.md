@@ -66,6 +66,10 @@ _Avoid_: Firewall toggle, offline flag, internet mode
 A structured host or external capability exposed to in-process scripting runtimes under a two-tier namespace catalog for programmatic composition.
 _Avoid_: Function tool, callback tool, script helper
 
+**ToolPack**:
+A declarative bundle of sandboxed WebAssembly CLI commands and typed **PTC Tool** interfaces installed into a **Session** as an optional capability extension.
+_Avoid_: Plugin pack, wasm bundle, extra toolbox
+
 **Federated MCP Server**:
 An external Model Context Protocol server connected to by Nanoneko and exposed inside a **Session** as a namespaced **PTC Tool** catalog.
 _Avoid_: Downstream server, child MCP, proxied plugin
@@ -78,7 +82,11 @@ _Avoid_: MCP hijack, MCP shadowing, MCP takeover
 The persistent record stored outside the plugin installation directory that tracks every active **MCP Handoff** and its pre-handoff configuration state so restoration survives plugin upgrades or uninstallation.
 _Avoid_: Backup file, override cache, state dump
 
-### Observability
+### Console & Observability
+
+**Sandbox Console**:
+The multi-tab interactive Antigravity App surface uniting the read-only **Sandbox Monitor** view with unified management views for **Federated MCP Servers**, **ToolPacks**, and global sandbox settings.
+_Avoid_: Admin dashboard, plugin popup, settings modal
 
 **Sandbox Monitor**:
 The read-only observability surface presenting live **Session** runtime state, resource occupancy, and invocation activity across Antigravity desktop and CLI environments.
