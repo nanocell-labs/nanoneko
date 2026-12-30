@@ -4,7 +4,6 @@ import * as path from 'node:path';
 export const NANONEKO_RUNTIME_ROOT_PACKAGES: readonly string[] = [
   '@nanocell/core',
   '@nanocell/harness-runtime',
-  '@nanocell/runtime-wasm-os',
 ];
 
 function resolvePackageDir(pkgName: string, startDir: string): string | null {
@@ -45,9 +44,10 @@ export function findRuntimeNodeModules(startDir: string): string | null {
 }
 
 /**
- * Copy the minimal transitive closure of `@nanocell/*` and `unkernel` runtime
- * packages into `<targetPluginDir>/node_modules/` (dereferencing symlinks) so the
- * installed plugin directory is completely self-contained.
+ * Copy the minimal transitive closure of `@nanocell/*` runtime packages (including
+ * `@nanocell/native/wasm/brush.wasm` and `@nanocell/toolbox/nanocell-toolbox.toml`)
+ * into `<targetPluginDir>/node_modules/` (dereferencing symlinks) so the installed
+ * plugin directory is completely self-contained.
  */
 export function stageRuntimeDependencies(
   sourceNodeModulesDir: string,

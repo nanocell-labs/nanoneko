@@ -184,19 +184,3 @@ export function isMainModule(metaUrl: string, argv1 = process.argv[1]): boolean 
   }
   return selfPath === entryPath;
 }
-
-/**
- * Check whether the current Node.js runtime has WebAssembly JSPI enabled
- * (`WebAssembly.Suspending` and `WebAssembly.promising`), required by `unkernel`
- * (enabled by default starting in Node.js 24.20.0 and Node.js 26+).
- */
-export function isWasmOsJspiSupported(nodeVersion = process.versions.node): boolean {
-  const major = Number.parseInt(nodeVersion.split('.')[0] ?? '0', 10);
-  const wasm = (globalThis as { WebAssembly?: Record<string, unknown> }).WebAssembly;
-  return (
-    Number.isFinite(major) &&
-    major >= 24 &&
-    typeof wasm?.Suspending === 'function' &&
-    typeof wasm?.promising === 'function'
-  );
-}

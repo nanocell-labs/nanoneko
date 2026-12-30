@@ -62,7 +62,7 @@ describe('release packaging and install-time dependency staging', () => {
     expect(fs.existsSync(capturedStagedDir)).toBe(false);
   });
 
-  it('finds repo runtime node_modules and stages dereferenced @nanocell packages directly', () => {
+  it('finds repo runtime node_modules and stages dereferenced @nanocell packages (incl. brush.wasm & toolbox manifest)', () => {
     const nm = findRuntimeNodeModules(path.resolve('src/cli'));
     expect(nm).not.toBeNull();
 
@@ -70,14 +70,20 @@ describe('release packaging and install-time dependency staging', () => {
     const staged = stageRuntimeDependencies(nm!, targetDir);
     expect(staged).toContain('@nanocell/core');
     expect(staged).toContain('@nanocell/harness-runtime');
-    expect(staged).toContain('@nanocell/runtime-wasm-os');
-    expect(staged).toContain('unkernel');
+    expect(staged).toContain('@nanocell/native');
+    expect(staged).toContain('@nanocell/toolbox');
+    expect(staged).not.toContain('@nanocell/runtime-wasm-os');
     expect(
       fs.existsSync(path.join(targetDir, 'node_modules', '@nanocell', 'core', 'package.json')),
     ).toBe(true);
     expect(
       fs.existsSync(
-        path.join(targetDir, 'node_modules', '@nanocell', 'runtime-wasm-os', 'package.json'),
+        path.join(targetDir, 'node_modules', '@nanocell', 'native', 'wasm', 'brush.wasm'),
+      ),
+    ).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(targetDir, 'node_modules', '@nanocell', 'toolbox', 'nanocell-toolbox.toml'),
       ),
     ).toBe(true);
   });
@@ -170,18 +176,30 @@ describe('release packaging and install-time dependency staging', () => {
     expect(res.stdout).toContain('nanoneko-ctl');
   });
 
-  it('reports accurate doctor OS Sandbox fallback reasons for JSPI vs missing runtime-wasm-os package', () => {
-    expect(formatAutoOsSandboxStatus('wasm-os', true, true)).toBe('wasm-os');
-    expect(formatAutoOsSandboxStatus('native', false, false)).toBe('native');
-    expect(formatAutoOsSandboxStatus(null, true, false)).toBe(
-      'Core Sandbox only (@nanocell/runtime-wasm-os not installed)',
+  it('reports accurate doctor OS Sandbox fallback reasons and live Rust OS/Toolbox diagnostics', () => {
+    expect(formatAutoOsSandboxStatus('wasm-os', true)).toBe('wasm-os');
+    expect(formatAutoOsSandboxStatus('native', false)).toBe('native');
+    expect(formatAutoOsSandboxStatus(null, false)).toBe(
+      'Core Sandbox only (native driver unavailable; @nanocell/native built without wasm-os)',
     );
-    expect(formatAutoOsSandboxStatus(null, false, true)).toBe(
-      'Core Sandbox only (JSPI not active on this Node build)',
-    );
-    expect(formatAutoOsSandboxStatus(null, false, false)).toBe(
-      'Core Sandbox only (JSPI not active on this Node build; @nanocell/runtime-wasm-os not installed)',
-    );
-    expect(formatAutoOsSandboxStatus(null, true, true)).toBe('Core Sandbox only');
+    expect(formatAutoOsSandboxStatus(null, true)).toBe('Core Sandbox only');
+
+    const docRes = runNanonekoCtl(['doctor', '--json'], {
+      runAgy: () => ({ status: 0, stdout: '0.1.0\n', stderr: '' }),
+    });
+    expect(docRes.exitCode, docRes.stderr).toBe(0);
+    const report = JSON.parse(docRes.stdout) as {
+      wasmOsCompiled: boolean;
+      resolvedAutoOsBackend: string | null;
+      toolboxMetadata: {
+        wasmFileCount: number;
+        wasmCommandCount: number;
+        totalCommandCount: number;
+      } | null;
+    };
+    expect(report.wasmOsCompiled).toBe(true);
+    expect(report.resolvedAutoOsBackend).toBeTruthy();
+    expect(report.toolboxMetadata?.wasmFileCount).toBeGreaterThanOrEqual(13);
+    expect(report.toolboxMetadata?.totalCommandCount).toBeGreaterThan(30);
   });
 });

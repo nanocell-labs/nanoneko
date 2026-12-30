@@ -162,7 +162,7 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
         .map((t) => t.name);
       expect(alwaysLoad).toEqual(['ptc', 'exec']);
 
-      // 2. Discover federated MCP server via ptc_discover
+      // 2. Discover federated MCP server via ptc_discover (Rust BM25 search)
       step = 'ptc_discover';
       const disc = await client.callTool({
         name: 'ptc_discover',
@@ -170,6 +170,12 @@ describe('nanoneko bundled stdio MCP server end-to-end', () => {
       });
       expect(disc.isError).not.toBe(true);
       expect(JSON.stringify(disc.content)).toContain('mock_echo.echo');
+      const discStructured = disc.structuredContent as {
+        matches?: Array<{ namespace: string; name: string; ptcCall: string; score: number }>;
+      };
+      expect(discStructured.matches?.length).toBeGreaterThan(0);
+      expect(discStructured.matches?.[0]?.ptcCall).toContain('ptc.mock_echo.');
+      expect(discStructured.matches?.[0]?.score).toBeGreaterThan(0);
 
       // 3. Call federated MCP tool from TypeScript PTC (QuickJS) and read/write workspace VFS
       step = 'ptc_ts';

@@ -620,49 +620,33 @@ async function handlePtcDiscoverTool({
     if (!query) return errResult('Action "search" requires "query".');
     const limit = Math.min(Math.max(1, Math.floor(optNumber(args.limit) ?? 8)), 8);
     const ns = optString(args.namespace);
+    const explicitLang = optString(args.language);
+    const format: 'agent' | 'ts' | 'py' =
+      explicitLang === 'py' ? 'py' : explicitLang === 'ts' ? 'ts' : 'agent';
 
-    const specs = session.cell.ptc.listSpecs(ns);
-    const tokens = query
-      .toLowerCase()
-      .split(/[^a-z0-9_]+/)
-      .filter((t) => t.length > 0);
-
-    const scored = specs
-      .map((spec) => {
-        const effNs = spec.namespace ?? (spec.preset ? 'preset' : 'default');
-        const haystack = `${effNs} ${spec.name} ${spec.description ?? ''} ${JSON.stringify(
-          spec.parameters ?? {},
-        )}`.toLowerCase();
-        let score = 0;
-        for (const tok of tokens) {
-          if (spec.name.toLowerCase().includes(tok)) score += 3;
-          if (effNs.toLowerCase().includes(tok)) score += 2;
-          if (haystack.includes(tok)) score += 1;
-        }
-        return { spec, namespace: effNs, score };
-      })
-      .filter((item) => item.score > 0)
-      .sort((a, b) => b.score - a.score || a.spec.name.localeCompare(b.spec.name))
-      .slice(0, limit);
+    const matches = session.cell.ptc.search(query, {
+      limit,
+      ...(ns ? { namespace: ns } : {}),
+    });
 
     const rendered =
-      scored.length === 0
+      matches.length === 0
         ? `No PTC tools matched query "${query}".`
-        : scored
-            .map(
-              (m) =>
-                `- ptc.${m.namespace}.${m.spec.name}: ${m.spec.description || '(no description)'}`,
-            )
-            .join('\n');
+        : session.cell.ptc.renderSearch(query, {
+            limit,
+            ...(ns ? { namespace: ns } : {}),
+            format,
+          });
 
     return okResult(rendered, {
       sessionId: session.sessionId,
       action,
       query,
-      matches: scored.map((m) => ({
+      matches: matches.map((m) => ({
         namespace: m.namespace,
-        name: m.spec.name,
-        description: m.spec.description ?? '',
+        name: m.tool_name,
+        ptcCall: m.ptc_call,
+        description: m.description,
         score: m.score,
       })),
     });
@@ -960,6 +944,7 @@ async function handleSessionTool({
       );
     }
     session.network.setMode(networkMode as NetworkPolicyMode);
+    await session.syncOsNetworkPolicy();
     ctx.telemetry?.notifySessionStateChanged(session.sessionId);
     return okResult(
       `Network Policy Mode for session '${session.sessionId}' set to '${networkMode}'.`,

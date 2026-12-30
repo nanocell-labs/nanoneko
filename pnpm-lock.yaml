@@ -189,6 +189,7 @@ catalogs:
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  '@nanocell/core': ^0.4.3
 
 importers:
 
@@ -198,14 +199,11 @@ importers:
         specifier: ^1.32.3
         version: 1.32.3(zod@3.25.76)
       '@nanocell/core':
-        specifier: ^0.3.1
-        version: 0.3.1(@nanocell/runtime-wasm-os@0.3.1)
+        specifier: ^0.4.3
+        version: 0.4.3
       '@nanocell/harness-runtime':
         specifier: ^0.3.2
-        version: 0.3.2(@nanocell/runtime-wasm-os@0.3.1)
-      '@nanocell/runtime-wasm-os':
-        specifier: ^0.3.1
-        version: 0.3.1
+        version: 0.3.2
       zod:
         specifier: ^3.25.76
         version: 3.25.76
@@ -263,60 +261,45 @@ packages:
       '@cfworker/json-schema':
         optional: true
 
-  '@nanocell/core@0.3.1':
-    resolution: {integrity: sha512-BvXGr8FukoFihAVczoRVJVAsYsUHXPoWpnOi0rrxc77SmlwumTS/y/lp04g2PgaIMGmk7nBq6Rto7ow4Cndetw==}
+  '@nanocell/core@0.4.3':
+    resolution: {integrity: sha512-EBOxt3A+40VPwYoIYvKtnmjppt8O7pThfJ71fJvfe1w7rVp2y9PaKqrLvKMKpevxOK9jlSAi+QgYNOgWKRMyKQ==}
     engines: {node: '>=22.18.0'}
     hasBin: true
-    peerDependencies:
-      '@nanocell/runtime-wasm-os': 0.3.1
-    peerDependenciesMeta:
-      '@nanocell/runtime-wasm-os':
-        optional: true
 
   '@nanocell/harness-runtime@0.3.2':
     resolution: {integrity: sha512-ax35o0envmrWdDCCTUjh//YyStXoRv3cWckjw5GArTUWmHwuggwmP7zZ0A4+sCVtBbg2iNXn4ZempVTCN7tuaw==}
     engines: {node: '>=22.18.0'}
 
-  '@nanocell/native-darwin-arm64@0.3.1':
-    resolution: {integrity: sha512-t2MfO0u+1Y1XTO59zE6kzwT2xaIH+P8UgX3CjXg53a0olqjn1s/OoG+A1OVLMYM/J0G5ajGybsotviQcXmEAHg==}
+  '@nanocell/native-darwin-arm64@0.4.3':
+    resolution: {integrity: sha512-DuojX92wUGuq9wm7dHM11hQ6wMcz8h9uBB19ogV5VjT2ZcMzzySKKbTl0PUOpg0zAZWTjPXBcdId5MSCyGApTQ==}
     cpu: [arm64]
     os: [darwin]
 
-  '@nanocell/native-linux-arm64-gnu@0.3.1':
-    resolution: {integrity: sha512-TECHlh7a08knBmAWrYNW591tf2xhe6tXjz2AXxobBRbZ0u0JE5WWZ7rYxTawrUzZQVIOIoL/0WVIyL3m4TQTIQ==}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
-
-  '@nanocell/native-linux-x64-gnu@0.3.1':
-    resolution: {integrity: sha512-l7PK3LlCvFsFh/b6oRQAh2bpxmUWJD7LBop/J0FXmbAOSQ61QIbN6rFCo20J7z3dY6LtFRijm7SXwYr90WWV+Q==}
+  '@nanocell/native-linux-x64-gnu@0.4.3':
+    resolution: {integrity: sha512-z2oIf0okQnL9Sl2eeny++JoebDlIM7m4O7vC7WQLo8/0kM+Ho3/DGofQCnePP1U4MS3/BI+Cc3a6s7YUa+4jJQ==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@nanocell/native-win32-x64-msvc@0.3.1':
-    resolution: {integrity: sha512-y9sOrB6Y9mBX7mD5NCX/xOTqSdtW5BbV/KyqvWiWiRzcTDF7elmnjSVCiYBqi7nsIhcWR9efWXCTIJrSaJ8Yvw==}
+  '@nanocell/native-win32-x64-msvc@0.4.3':
+    resolution: {integrity: sha512-Qj+ILXmwdO+Zxr+1RPDi/lCx5onnsX+57yQaqdLH6cPBNHWEP0uHQHhpwPDuJAIezhwduIXC3cbQ86T7ICRe2g==}
     cpu: [x64]
     os: [win32]
 
-  '@nanocell/native@0.3.1':
-    resolution: {integrity: sha512-sAZ9jg4xqXTMrCfB/hIEVkNDCH0u6LtTkAOs8RuthdmaHBS46Sf75KagCjQZsWEg0mI5PGpdM1v+1xSKdiiNkA==}
+  '@nanocell/native@0.4.3':
+    resolution: {integrity: sha512-gFyInDwmCrqy72gvXkoAXxeZQyp7TOUR0xvyNJLODp+87d2do0JmiRwoRFtiFLSCJJmyAwpGFyANSYkJkeWz3g==}
     engines: {node: '>=22.18.0'}
 
-  '@nanocell/runtime-wasm-os@0.3.1':
-    resolution: {integrity: sha512-bAhDty1d7Q0kJBe6MWomLwUlplXviG/uei82epuBeld20ebkbeemIgFEAdK4kQ1bdA5mZkGp/CM7cD8TVS7lRQ==}
-    engines: {node: '>=24.0.0'}
-
-  '@nanocell/toolbox@0.3.1':
-    resolution: {integrity: sha512-rd+fjF+zHXD7kZFXKGG0vmAwLSoxRI7R54mywmSre634s/mszNjuu4gxxbrTvhqqG7neOlFQjTiurEJdSCZlwg==}
+  '@nanocell/toolbox@0.3.14':
+    resolution: {integrity: sha512-CQoNgxDa0w8TVCwLab+yxngwGOKoHMdqCXE0dvzSVple7UBItQYbOoqGCn72vn1Q8HsDZ/T/z2GZ80dKuPvYpg==}
     engines: {node: '>=22.18.0'}
 
-  '@nanocell/vfs@0.3.1':
-    resolution: {integrity: sha512-0UeRi80/uIGAhza9W8eZwMDYQV5/P0KoUSX/puEuC0Uglk7rBYQv++Csmh+xd0uk7UmepZsb5YEZHCukwSX0tg==}
+  '@nanocell/vfs@0.4.3':
+    resolution: {integrity: sha512-rIoHi7iO0TMFVYh3HuodSQXbkSnkxUpLLd44WSkrJyuIMrTnJ8tj+j9dcU/VlarXUiaz7SDVsIg7bOzfJvY5eA==}
     engines: {node: '>=22.18.0'}
 
-  '@nanocell/wasi-host@0.3.1':
-    resolution: {integrity: sha512-Kq8nqlgu2RObT8G6wLgPxmaNFgy5hfn0o//NEuXvxSg6Fd0WWmGv9cQF3YxgnrImGmiDHJ0ILlEZIQbsWrfDjQ==}
+  '@nanocell/wasi-host@0.4.3':
+    resolution: {integrity: sha512-o4XjdxK/yZyEFX8eF+WcUOjgBvvcO1PfwFtlBrVR7ctajSizIjd8y/kZ7c8BAY8no0sMbRC+OXHUJ0SC6n1YwQ==}
     engines: {node: '>=22.18.0'}
 
   '@oxc-project/runtime@0.163.0':
@@ -1438,11 +1421,6 @@ packages:
   undici-types@7.24.6:
     resolution: {integrity: sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==}
 
-  unkernel@0.3.0-261211-8c60aa6:
-    resolution: {integrity: sha512-jT9F0JIsmmdXmi2217tgIWDaE5HtquEUkrlj8mhFLBdKhTqlXebkZUqVgoavG6YUThvKMOQB9dnZreEOrpn+8g==}
-    engines: {node: '>=24.20'}
-    hasBin: true
-
   unpipe@1.0.0:
     resolution: {integrity: sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ==}
     engines: {node: '>= 0.8'}
@@ -1599,57 +1577,43 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@nanocell/core@0.3.1(@nanocell/runtime-wasm-os@0.3.1)':
+  '@nanocell/core@0.4.3':
     dependencies:
-      '@nanocell/native': 0.3.1
-      '@nanocell/toolbox': 0.3.1
-      '@nanocell/vfs': 0.3.1
-      '@nanocell/wasi-host': 0.3.1
+      '@nanocell/native': 0.4.3
+      '@nanocell/toolbox': 0.3.14
+      '@nanocell/vfs': 0.4.3
+      '@nanocell/wasi-host': 0.4.3
+
+  '@nanocell/harness-runtime@0.3.2':
+    dependencies:
+      '@nanocell/core': 0.4.3
+
+  '@nanocell/native-darwin-arm64@0.4.3':
+    optional: true
+
+  '@nanocell/native-linux-x64-gnu@0.4.3':
+    optional: true
+
+  '@nanocell/native-win32-x64-msvc@0.4.3':
+    optional: true
+
+  '@nanocell/native@0.4.3':
+    dependencies:
+      '@nanocell/toolbox': 0.3.14
+      '@nanocell/vfs': 0.4.3
+      '@nanocell/wasi-host': 0.4.3
     optionalDependencies:
-      '@nanocell/runtime-wasm-os': 0.3.1
+      '@nanocell/native-darwin-arm64': 0.4.3
+      '@nanocell/native-linux-x64-gnu': 0.4.3
+      '@nanocell/native-win32-x64-msvc': 0.4.3
 
-  '@nanocell/harness-runtime@0.3.2(@nanocell/runtime-wasm-os@0.3.1)':
+  '@nanocell/toolbox@0.3.14': {}
+
+  '@nanocell/vfs@0.4.3': {}
+
+  '@nanocell/wasi-host@0.4.3':
     dependencies:
-      '@nanocell/core': 0.3.1(@nanocell/runtime-wasm-os@0.3.1)
-    transitivePeerDependencies:
-      - '@nanocell/runtime-wasm-os'
-
-  '@nanocell/native-darwin-arm64@0.3.1':
-    optional: true
-
-  '@nanocell/native-linux-arm64-gnu@0.3.1':
-    optional: true
-
-  '@nanocell/native-linux-x64-gnu@0.3.1':
-    optional: true
-
-  '@nanocell/native-win32-x64-msvc@0.3.1':
-    optional: true
-
-  '@nanocell/native@0.3.1':
-    dependencies:
-      '@nanocell/toolbox': 0.3.1
-      '@nanocell/vfs': 0.3.1
-      '@nanocell/wasi-host': 0.3.1
-    optionalDependencies:
-      '@nanocell/native-darwin-arm64': 0.3.1
-      '@nanocell/native-linux-arm64-gnu': 0.3.1
-      '@nanocell/native-linux-x64-gnu': 0.3.1
-      '@nanocell/native-win32-x64-msvc': 0.3.1
-
-  '@nanocell/runtime-wasm-os@0.3.1':
-    dependencies:
-      '@nanocell/vfs': 0.3.1
-      '@nanocell/wasi-host': 0.3.1
-      unkernel: 0.3.0-261211-8c60aa6
-
-  '@nanocell/toolbox@0.3.1': {}
-
-  '@nanocell/vfs@0.3.1': {}
-
-  '@nanocell/wasi-host@0.3.1':
-    dependencies:
-      '@nanocell/vfs': 0.3.1
+      '@nanocell/vfs': 0.4.3
 
   '@oxc-project/runtime@0.163.0': {}
 
@@ -2531,8 +2495,6 @@ snapshots:
   typescript@5.9.3: {}
 
   undici-types@7.24.6: {}
-
-  unkernel@0.3.0-261211-8c60aa6: {}
 
   unpipe@1.0.0: {}
 

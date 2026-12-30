@@ -5,7 +5,6 @@ import {
   PtcReply,
   WasiHost,
   createNanocell,
-  detectOsSandboxDriver,
   getSharedNativeEngine,
   isNativeVfsAdapter,
   joinPath,
@@ -40,7 +39,6 @@ import {
   DEFAULT_TMP_MOUNT,
   DEFAULT_WORKSPACE_MOUNT,
   getDefaultHardDenyHostPaths,
-  isWasmOsJspiSupported,
 } from '../config/defaults.js';
 import type {
   NanonekoConfig,
@@ -156,37 +154,7 @@ export interface SessionInfoSnapshot {
 
 function isOsBackendUsable(cfg: NanonekoConfig['os']): boolean {
   if (!cfg.enabled) return false;
-  if (cfg.backend === 'wasm-os' && !isWasmOsJspiSupported()) {
-    return false;
-  }
-  if (
-    cfg.backend === 'auto' &&
-    detectOsSandboxDriver('auto') === null &&
-    !isWasmOsJspiSupported()
-  ) {
-    return false;
-  }
   return resolveOsSandboxBackend(cfg.backend) !== null;
-}
-
-function createLivePolicyVfsProxy(getCurrentVfs: () => Vfs): Vfs {
-  const placeholder = {} as Vfs;
-  return new Proxy(placeholder, {
-    get(_target, prop) {
-      const current = getCurrentVfs();
-      const value = Reflect.get(current, prop, current);
-      return typeof value === 'function' ? value.bind(current) : value;
-    },
-    has(_target, prop) {
-      return prop in getCurrentVfs();
-    },
-    ownKeys() {
-      return Reflect.ownKeys(getCurrentVfs());
-    },
-    getOwnPropertyDescriptor(_target, prop) {
-      return Reflect.getOwnPropertyDescriptor(getCurrentVfs(), prop);
-    },
-  });
 }
 
 function truncateUtf8(text: string, maxBytes: number): { text: string; truncated: boolean } {
@@ -255,7 +223,6 @@ export class SandboxSession {
   private livePolicy: PolicyVfsOptions = { rules: [], defaultAccess: 'ro' };
   private livePolicyVfs!: Vfs;
   private osHost: WasiHost | null = null;
-  private osBootedWithNetwork: boolean | null = null;
   private readonly onMountApproval?: MountApprovalPrompt;
   private readonly onNetworkApproval?: NetworkDomainApprovalPrompt;
   private readonly onAudit?: (event: AuditEvent) => void;
@@ -304,10 +271,9 @@ export class SandboxSession {
             : {}),
           factory: async (_host, runtimeOpts) => {
             this.syncLivePolicy();
-            const osProxyVfs = createLivePolicyVfsProxy(() => this.livePolicyVfs);
             const osHost = new WasiHost({
               vfs: this.cell.vfs,
-              policyVfs: osProxyVfs,
+              policyVfs: this.livePolicyVfs,
               policy: this.livePolicy,
               commandBus: this.cell.commandBus,
               ptcBus: this.cell.ptcBus,
@@ -316,21 +282,24 @@ export class SandboxSession {
               maxOutputBytes: this.config.limits.maxOutputBytes,
             });
             this.osHost = osHost;
-            const effectiveNetwork =
-              this.network.isGuestNetworkEnabled() && (this.config.os.network ?? true);
-            this.osBootedWithNetwork = effectiveNetwork;
+            const netPolicy = this.network.toNanocellPolicy();
+            const effectiveNetwork = netPolicy.allowNetwork && (this.config.os.network ?? true);
             return loadOsSandboxRuntime(osHost, {
               ...runtimeOpts,
               network: effectiveNetwork,
+              networkPolicy: netPolicy as unknown as Record<string, unknown>,
             });
           },
         }
       : false;
 
+    const nanocellRootDir = opts.env?.NANOCELL_ROOT_DIR?.trim() || undefined;
+
     this.cell = createNanocell({
       workDir: DEFAULT_WORKSPACE_MOUNT,
       homeDir: DEFAULT_AGENT_HOME,
       os: osConfig,
+      ...(nanocellRootDir ? { storage: { rootDir: nanocellRootDir } } : {}),
       limits: {
         maxOutputBytes: opts.config.limits.maxOutputBytes,
       },
@@ -390,6 +359,7 @@ export class SandboxSession {
         try {
           this.cell.loadToolbox(tb.source, {
             preset: tb.preset,
+            commands: tb.commands ? [...tb.commands] : undefined,
             include: tb.include ? [...tb.include] : undefined,
             exclude: tb.exclude ? [...tb.exclude] : undefined,
           });
@@ -660,8 +630,25 @@ export class SandboxSession {
     const safeApproved = res.approvedDomains.filter((d) => !this.network.isExplicitlyDenied(d));
     if (res.approved && safeApproved.length > 0) {
       this.network.grantDomains(safeApproved);
+      await this.syncOsNetworkPolicy();
     }
     return { approved: res.approved && safeApproved.length > 0, approvedDomains: safeApproved };
+  }
+
+  /**
+   * Push the current session `NetworkPolicy` into an already-booted pure-Rust OS Sandbox
+   * without restarting the VM.
+   */
+  async syncOsNetworkPolicy(): Promise<void> {
+    if (this.disposed || !this.cell.os.booted) return;
+    try {
+      const rt = await this.cell.os.runtime();
+      const netPolicy = this.network.toNanocellPolicy();
+      const effectiveNetwork = netPolicy.allowNetwork && (this.config.os.network ?? true);
+      rt.setNetworkPolicy?.(netPolicy as unknown as Record<string, unknown>, effectiveNetwork);
+    } catch {
+      // Ignore if OS Sandbox is not booted or does not support live policy updates
+    }
   }
 
   /**
@@ -815,19 +802,7 @@ export class SandboxSession {
       );
     }
 
-    const osNetworkConflict =
-      !this.network.isGuestNetworkEnabled() &&
-      this.cell.os.booted &&
-      this.osBootedWithNetwork === true;
-    if (requested === 'os' && osNetworkConflict) {
-      throw new Error(
-        `OS Sandbox is already booted with networking enabled while Network Policy Mode is 'deny'. ` +
-          `Call session(action: "reset") to restart the OS Sandbox offline.`,
-      );
-    }
-
-    const osAllowed =
-      this.osBackendChoice !== 'off' && this.cell.os.available && !osNetworkConflict;
+    const osAllowed = this.osBackendChoice !== 'off' && this.cell.os.available;
 
     const env: Record<string, string> = {
       HOME: DEFAULT_AGENT_HOME,
@@ -846,6 +821,8 @@ export class SandboxSession {
 
     try {
       if (selected === 'os') {
+        const netPolicy = this.network.toNanocellPolicy();
+        const effectiveOsNetwork = netPolicy.allowNetwork && (this.config.os.network ?? true);
         const osRes = await this.cell.os.exec(params.script, {
           cwd,
           env,
@@ -855,6 +832,9 @@ export class SandboxSession {
           maxOutputBytes: this.config.limits.maxOutputBytes,
           atomic: params.atomic,
           rollbackOnNonZeroExit: params.rollbackOnNonZeroExit,
+          policyOverride: this.livePolicy,
+          allowNetwork: effectiveOsNetwork,
+          networkPolicy: netPolicy as unknown as Record<string, unknown>,
         });
         let syncCommit: CommitResult | undefined;
         let exitCode = osRes.exitCode;
@@ -961,6 +941,8 @@ export class SandboxSession {
             this.cell.rollback(preSnap.id);
           }
           this.syncLivePolicy();
+          const osNetPolicy = this.network.toNanocellPolicy();
+          const effectiveOsNetwork = osNetPolicy.allowNetwork && (this.config.os.network ?? true);
           const osRes = await this.cell.os.exec(params.script, {
             cwd,
             env,
@@ -970,6 +952,9 @@ export class SandboxSession {
             maxOutputBytes: this.config.limits.maxOutputBytes,
             atomic: params.atomic,
             rollbackOnNonZeroExit: params.rollbackOnNonZeroExit,
+            policyOverride: this.livePolicy,
+            allowNetwork: effectiveOsNetwork,
+            networkPolicy: osNetPolicy as unknown as Record<string, unknown>,
           });
           let syncCommit: CommitResult | undefined;
           let exitCode = osRes.exitCode;

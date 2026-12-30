@@ -186,6 +186,7 @@ function parseToolboxes(rawToolboxes: TomlTable | undefined): Record<string, Too
       enabled: asBool(entry.enabled) === true,
       source: asString(entry.source) ?? `@nanocell/toolbox-${key}`,
       preset: asString(entry.preset),
+      commands: asStringArray(entry.commands),
       include: asStringArray(entry.include),
       exclude: asStringArray(entry.exclude),
     };

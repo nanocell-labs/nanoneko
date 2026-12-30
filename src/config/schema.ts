@@ -39,6 +39,7 @@ export interface ToolboxConfigEntry {
   readonly enabled: boolean;
   readonly source: string;
   readonly preset?: string;
+  readonly commands?: readonly string[];
   readonly include?: readonly string[];
   readonly exclude?: readonly string[];
 }

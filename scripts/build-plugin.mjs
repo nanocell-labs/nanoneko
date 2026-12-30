@@ -47,7 +47,7 @@ async function main() {
     outDir: scriptsOutDir,
     format: 'esm',
     platform: 'node',
-    target: 'node24',
+    target: 'node22',
     fixedExtension: true,
     dts: false,
     sourcemap: false,
@@ -60,7 +60,7 @@ async function main() {
 
   // Native `.node` addons and WASI `.wasm` packages remain external (staged into plugin node_modules).
   const pluginDeps = {
-    neverBundle: [/^@nanocell\//, 'unkernel'],
+    neverBundle: [/^@nanocell\//],
     alwaysBundle: [/^@modelcontextprotocol\//, /^zod(?:\/|$)/],
     onlyBundle: false,
   };

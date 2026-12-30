@@ -221,4 +221,30 @@ describe('config loader and workspace trust', () => {
     expect(trusted.network.proxyUrl).toBe('http://127.0.0.1:8080');
     expect(trusted.skills).toEqual([path.resolve(skillDir)]);
   });
+
+  it('parses toolbox preset, commands, include, and exclude filters', () => {
+    const tmp = makeTempDir('nanoneko-cfg-toolbox-');
+    const configPath = path.join(tmp, 'config.toml');
+    fs.writeFileSync(
+      configPath,
+      [
+        '[toolboxes.office]',
+        'enabled = true',
+        'source = "@nanocell/toolbox-office"',
+        'preset = "docs"',
+        'commands = ["pdf", "docx"]',
+        'exclude = ["pptx"]',
+      ].join('\n'),
+      'utf8',
+    );
+    const cfg = loadNanonekoConfig({ configPath, homeDir: tmp });
+    expect(cfg.toolboxes.office).toEqual({
+      enabled: true,
+      source: '@nanocell/toolbox-office',
+      preset: 'docs',
+      commands: ['pdf', 'docx'],
+      include: undefined,
+      exclude: ['pptx'],
+    });
+  });
 });

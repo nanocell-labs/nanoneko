@@ -5,7 +5,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { isOsSandboxPackageAvailable, resolveOsSandboxBackend } from '@nanocell/core';
+import {
+  detectOsCapabilities,
+  getToolboxMetadata,
+  isWasmOsCompiled,
+  resolveOsSandboxBackend,
+} from '@nanocell/core';
 import {
   getGlobalAgyCliSettingsPath,
   getGlobalAgyMcpConfigPath,
@@ -16,7 +21,6 @@ import {
   getStatusLineChainLedgerPath,
   getTelemetryInstancesDir,
   isMainModule,
-  isWasmOsJspiSupported,
 } from '../config/defaults.js';
 import { loadNanonekoConfig } from '../config/loader.js';
 import { HandoffLedger } from '../federation/handoff-ledger.js';
@@ -38,18 +42,17 @@ export interface CliResult {
 
 /**
  * Format the `OS Sandbox (auto)` summary line for `nanoneko-ctl doctor`,
- * reporting the exact missing prerequisite(s) when falling back to Core Sandbox.
+ * reporting the resolved backend or the reason when falling back to Core Sandbox.
  */
 export function formatAutoOsSandboxStatus(
   resolvedBackend: string | null,
-  jspiSupported: boolean,
-  pkgInstalled: boolean,
+  wasmOsCompiled: boolean,
 ): string {
   if (resolvedBackend) return resolvedBackend;
-  const reasons: string[] = [];
-  if (!jspiSupported) reasons.push('JSPI not active on this Node build');
-  if (!pkgInstalled) reasons.push('@nanocell/runtime-wasm-os not installed');
-  return reasons.length > 0 ? `Core Sandbox only (${reasons.join('; ')})` : 'Core Sandbox only';
+  if (!wasmOsCompiled) {
+    return 'Core Sandbox only (native driver unavailable; @nanocell/native built without wasm-os)';
+  }
+  return 'Core Sandbox only';
 }
 
 function printHelp(): string {
@@ -525,16 +528,31 @@ export function runNanonekoCtl(
       const asJson = argv.includes('--json');
       const cfg = loadNanonekoConfig();
       const agyCheck = runAgy(['--version']);
-      const jspiSupported = isWasmOsJspiSupported();
-      const rawAutoBackend = resolveOsSandboxBackend('auto');
-      const effectiveAutoBackend =
-        rawAutoBackend === 'wasm-os' && !jspiSupported ? null : rawAutoBackend;
+      const wasmOsCompiled = isWasmOsCompiled();
+      const osCapabilities = detectOsCapabilities();
+      const resolvedAutoOsBackend = resolveOsSandboxBackend('auto');
+      let toolboxMetadata: {
+        readonly wasmFileCount: number;
+        readonly wasmCommandCount: number;
+        readonly totalCommandCount: number;
+      } | null = null;
+      try {
+        const meta = getToolboxMetadata();
+        toolboxMetadata = {
+          wasmFileCount: meta.wasmFiles.length,
+          wasmCommandCount: meta.wasmToolboxCommands.length,
+          totalCommandCount: meta.defaultCommands.length,
+        };
+      } catch {
+        toolboxMetadata = null;
+      }
       const report = {
         nodeVersion: process.versions.node,
         platform: `${process.platform}-${process.arch}`,
-        wasmOsJspiSupported: jspiSupported,
-        wasmOsPackageInstalled: isOsSandboxPackageAvailable(),
-        resolvedAutoOsBackend: effectiveAutoBackend,
+        wasmOsCompiled,
+        osCapabilities,
+        resolvedAutoOsBackend,
+        toolboxMetadata,
         agyCliAvailable: agyCheck.status === 0,
         agyCliVersion: agyCheck.status === 0 ? agyCheck.stdout.trim() : null,
         configPath: getNanonekoConfigPath(),
@@ -553,10 +571,14 @@ export function runNanonekoCtl(
         `Node.js:          v${report.nodeVersion} (${report.platform})`,
         `OS Sandbox (auto): ${formatAutoOsSandboxStatus(
           report.resolvedAutoOsBackend,
-          report.wasmOsJspiSupported,
-          report.wasmOsPackageInstalled,
+          report.wasmOsCompiled,
         )}`,
-        `Wasm-Linux JSPI:  supported=${report.wasmOsJspiSupported}, pkgInstalled=${report.wasmOsPackageInstalled}`,
+        `Wasm-Linux (Rust): compiled=${report.wasmOsCompiled}, jit=${report.osCapabilities.jit}, nativeDriver=${report.osCapabilities.nativeDriver ?? 'none'}`,
+        ...(report.toolboxMetadata
+          ? [
+              `WASI Toolbox:     ${report.toolboxMetadata.wasmFileCount} components, ${report.toolboxMetadata.wasmCommandCount} WASI commands (${report.toolboxMetadata.totalCommandCount} total Core commands)`,
+            ]
+          : []),
         `Antigravity CLI:  ${report.agyCliAvailable ? report.agyCliVersion : 'not found on PATH'}`,
         `Config file:      ${report.configPath} (${report.configExists ? 'present' : 'default'})`,
         `Handoff Ledger:   ${report.handoffLedgerPath} (${report.handedOffServerCount} adopted)`,
