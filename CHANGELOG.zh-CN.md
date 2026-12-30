@@ -27,6 +27,13 @@
 - **上游 `@nanocell/core@^0.4.3`、纯 Rust OS Sandbox 与原生 Rust BM25 搜索**：
   - 升级 `@nanocell/core` 至 `^0.4.3`、`@nanocell/toolbox` 至 `0.3.14`，移除废弃的 `@nanocell/runtime-wasm-os` 与 Node.js JSPI 门禁（`engines.node >= 22.18.0`），将 `ptc_discover(action: "search")` 切换至原生 Rust BM25 引擎，透传 `NANOCELL_ROOT_DIR` 并支持 `toolboxes.*.commands` 筛选。
 
+### 修复
+
+- **`ask` 模式拦截域名上报、Windows ToolPack 安装器、工具桩路径与硬拒绝默认规则**：
+  - 在 PTC、Core Bash（`curl`/`wget`/`xh`）与 OS Sandbox 执行结果中合并 Nanocell `NetworkBlockTracker` 的结构化 `networkBlockedTargets` 与 stderr 诊断，使 `ask` 模式在 WASI CLI stderr 未打印域名时仍稳定输出 `Blocked domains:`。
+  - 在 Windows 上通过 `process.execPath` 直接调用 `npm-cli.js`（`shell: false`）执行 ToolPack 安装，消除 Node.js 24+ 下 `nanoneko-ctl toolbox install` 的 `DEP0190` 弃用告警。
+  - 向 `ptc_discover(action: "all")` 传入真实路径 `session.cell.ptcToolsDir`（`/home/agent/nanocell/tools`）以兼容 QuickJS `fs` 与 Monty `Path`，并确保即使覆盖 `NANONEKO_CONFIG_DIR` 时仍始终硬拒绝 `~/.config/nanoneko/handoff.json`。
+
 ## [0.2.0] - 2026-12-27
 
 ### 新增

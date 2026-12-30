@@ -753,7 +753,11 @@ async function handlePtcDiscoverTool({
 
   if (action === 'all') {
     const full = optBool(args.full) === true;
-    const rendered = session.cell.ptc.all({ language, full });
+    const rendered = session.cell.ptc.all({
+      language,
+      displayToolsDir: session.cell.ptcToolsDir,
+      full,
+    });
     return okResult(rendered, {
       sessionId: session.sessionId,
       action,

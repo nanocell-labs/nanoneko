@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { getDefaultHardDenyHostPaths } from '../src/config/defaults.js';
 import { createDefaultConfig, loadNanonekoConfig } from '../src/config/loader.js';
 
 const tmpDirs: string[] = [];
@@ -306,5 +307,13 @@ describe('config loader and workspace trust', () => {
     });
     expect(trusted.ptc.allowOverlayCommit).toBe(true);
     expect(trusted.warnings).toHaveLength(0);
+  });
+
+  it('always hard-denies default ~/.config/nanoneko/handoff.json even when NANONEKO_CONFIG_DIR is overridden', () => {
+    const tmp = makeTempDir('nanoneko-cfg-harddeny-');
+    const customCfg = path.join(tmp, 'custom-cfg');
+    const paths = getDefaultHardDenyHostPaths({ NANONEKO_CONFIG_DIR: customCfg }, tmp);
+    expect(paths).toContain(path.join(tmp, '.config', 'nanoneko', 'handoff.json'));
+    expect(paths).toContain(path.join(customCfg, 'handoff.json'));
   });
 });

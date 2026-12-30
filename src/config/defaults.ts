@@ -119,16 +119,21 @@ export function getWorkspaceAgyMcpConfigPath(workspaceDir: string): string {
  * via Mount Grants or MCP Elicitation.
  */
 export function getDefaultHardDenyHostPaths(env = process.env, homeDir = os.homedir()): string[] {
-  return [
-    path.join(homeDir, '.ssh'),
-    path.join(homeDir, '.gnupg'),
-    path.join(homeDir, '.aws'),
-    path.join(homeDir, '.kube'),
-    path.join(homeDir, '.git-credentials'),
-    path.join(homeDir, '.gemini', 'antigravity'),
-    path.join(homeDir, '.gemini', 'antigravity-cli'),
-    getHandoffLedgerPath(env, homeDir),
-  ];
+  const defaultHandoffPath = path.join(homeDir, '.config', 'nanoneko', 'handoff.json');
+  const activeHandoffPath = getHandoffLedgerPath(env, homeDir);
+  return Array.from(
+    new Set([
+      path.join(homeDir, '.ssh'),
+      path.join(homeDir, '.gnupg'),
+      path.join(homeDir, '.aws'),
+      path.join(homeDir, '.kube'),
+      path.join(homeDir, '.git-credentials'),
+      path.join(homeDir, '.gemini', 'antigravity'),
+      path.join(homeDir, '.gemini', 'antigravity-cli'),
+      defaultHandoffPath,
+      activeHandoffPath,
+    ]),
+  );
 }
 
 export function isWorkspaceSecretFilename(basename: string): boolean {

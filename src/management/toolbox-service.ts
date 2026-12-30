@@ -232,15 +232,40 @@ function ensureToolboxesStorePackageJson(toolboxesDir: string): string {
   return pkgPath;
 }
 
+function resolveWindowsNpmCliJs(): string | undefined {
+  const candidate = path.join(
+    path.dirname(process.execPath),
+    'node_modules',
+    'npm',
+    'bin',
+    'npm-cli.js',
+  );
+  return fs.existsSync(candidate) ? candidate : undefined;
+}
+
 function runNpmCommand(
   cwd: string,
   args: readonly string[],
 ): Promise<{ readonly ok: boolean; readonly stderr?: string }> {
   return new Promise((resolve) => {
-    const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const child = spawn(npmBin, args, {
+    // On Windows, invoke `npm-cli.js` directly via `process.execPath` with `shell: false`
+    // (falling back to `cmd.exe /d /c npm.cmd` only when `npm-cli.js` is absent) to avoid
+    // shell quoting risks and Node.js 24+ DEP0190 deprecation warnings.
+    let command = 'npm';
+    let spawnArgs: string[] = [...args];
+    if (process.platform === 'win32') {
+      const npmCliJs = resolveWindowsNpmCliJs();
+      if (npmCliJs) {
+        command = process.execPath;
+        spawnArgs = [npmCliJs, ...args];
+      } else {
+        command = process.env.ComSpec || 'cmd.exe';
+        spawnArgs = ['/d', '/c', 'npm.cmd', ...args];
+      }
+    }
+    const child = spawn(command, spawnArgs, {
       cwd,
-      shell: process.platform === 'win32',
+      shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });

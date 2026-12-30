@@ -51,6 +51,29 @@ export function extractBlockedDomains(text: string): string[] {
 }
 
 /**
+ * Combine structured `networkBlockedTargets` emitted by Nanocell's `NetworkBlockTracker`
+ * (for example `"example.com (destination 'example.com' is not in network policy allowlist)"`)
+ * with regex-extracted domains from stderr/error strings so WASI CLI tools (`curl`/`wget`/`xh`)
+ * and OS Sandbox denials always report blocked hostnames in `ask` mode.
+ */
+export function mergeBlockedDomains(text: string, structuredTargets?: readonly string[]): string[] {
+  const found = new Set<string>(extractBlockedDomains(text));
+  if (structuredTargets) {
+    for (const rawEntry of structuredTargets) {
+      const head = rawEntry.split(' (', 1)[0] ?? rawEntry;
+      const candidate = normalizeDomainRule(head);
+      if (candidate && candidate.includes('.')) {
+        found.add(candidate);
+      }
+      for (const extra of extractBlockedDomains(rawEntry)) {
+        found.add(extra);
+      }
+    }
+  }
+  return Array.from(found);
+}
+
+/**
  * Per-Session mutable network policy state supporting the 4 Network Policy Modes:
  * - `allow` (default): public outbound allowed with SSRF private-IP blocking.
  * - `ask`: `defaultDeny: true` plus per-session interactive domain grants.

@@ -6,6 +6,7 @@ import { createDefaultConfig } from '../src/config/loader.js';
 import {
   SessionNetworkPolicy,
   extractBlockedDomains,
+  mergeBlockedDomains,
   normalizeDomainRule,
 } from '../src/session/network-policy.js';
 import { SandboxSession } from '../src/session/sandbox-session.js';
@@ -106,6 +107,12 @@ describe('SessionNetworkPolicy', () => {
       `Error: domain 'registry.npmjs.org' is not allowlisted; host "api.github.com" is denied by network policy`,
     );
     expect(extracted).toEqual(['registry.npmjs.org', 'api.github.com']);
+
+    const merged = mergeBlockedDomains('curl: (55) Send failure: ErrorCode::HttpRequestDenied', [
+      "example.com (destination 'example.com' is not in network policy allowlist)",
+      'api.github.com',
+    ]);
+    expect(merged).toEqual(['example.com', 'api.github.com']);
   });
 
   it('triggers ask-mode onNetworkApproval on real QuickJS blocked errors and refuses to prompt for explicitly denied domains', async () => {

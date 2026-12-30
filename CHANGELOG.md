@@ -27,6 +27,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Upstream `@nanocell/core@^0.4.3`, Pure-Rust OS Sandbox & Native BM25 Discovery**:
   - Upgraded `@nanocell/core` to `^0.4.3` and `@nanocell/toolbox` to `0.3.14`, removed deprecated `@nanocell/runtime-wasm-os` and Node.js JSPI runtime gates (`engines.node >= 22.18.0`), switched `ptc_discover(action: "search")` to Nanocell's native Rust BM25 search engine, forwarded `NANOCELL_ROOT_DIR`, and added `toolboxes.*.commands` filtering.
 
+### Fixed
+
+- **Ask-Mode Blocked Domain Reporting, Windows ToolPack Runner, Discovery Paths & Hard-Deny Defaults**:
+  - Merged structured `networkBlockedTargets` from Nanocell's `NetworkBlockTracker` with stderr diagnostics across PTC, Core Bash (`curl`/`wget`/`xh`), and OS Sandbox executions so `ask` mode consistently surfaces `Blocked domains:` even when WASI CLI stderr omits hostnames.
+  - Invoked `npm-cli.js` directly via `process.execPath` (`shell: false`) on Windows in `toolbox-service.ts`, eliminating Node.js 24+ `DEP0190` deprecation warnings during `nanoneko-ctl toolbox install`.
+  - Passed concrete `session.cell.ptcToolsDir` (`/home/agent/nanocell/tools`) to `ptc_discover(action: "all")` so advertised stub paths work directly in QuickJS `fs` and Monty `Path`, and ensured `getDefaultHardDenyHostPaths` always protects `~/.config/nanoneko/handoff.json` even when `NANONEKO_CONFIG_DIR` is overridden.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

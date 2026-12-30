@@ -46,8 +46,15 @@ import type {
   OsSandboxBackendChoice,
 } from '../config/schema.js';
 import { SingleOverlayMountManager, type MountDirectoryResult } from './mount-manager.js';
-import { SessionNetworkPolicy, extractBlockedDomains } from './network-policy.js';
+import { SessionNetworkPolicy, mergeBlockedDomains } from './network-policy.js';
 import type { OverlayDirtyMetrics, TmpUsageMetrics } from '../telemetry/types.js';
+
+function readNetworkBlockedTargets(res: unknown): readonly string[] | undefined {
+  if (!res || typeof res !== 'object') return undefined;
+  const raw = (res as { readonly networkBlockedTargets?: unknown }).networkBlockedTargets;
+  if (!Array.isArray(raw)) return undefined;
+  return raw.filter((v): v is string => typeof v === 'string');
+}
 
 export type MountApprovalPrompt = (request: HostAccessRequest) => Promise<HostAccessDecision>;
 
@@ -815,7 +822,10 @@ export class SandboxSession {
 
     try {
       let res = await runOnce();
-      let blockedDomains = extractBlockedDomains(`${res.error ?? ''}\n${res.stderr}`);
+      let blockedDomains = mergeBlockedDomains(
+        `${res.error ?? ''}\n${res.stderr}`,
+        readNetworkBlockedTargets(res),
+      );
 
       // In `ask` mode, if a domain was blocked and interactive approval is available, prompt once and retry
       if (
@@ -832,7 +842,10 @@ export class SandboxSession {
           const refreshedNet = this.network.toNanocellPolicy();
           Object.assign(netPolicy, refreshedNet);
           res = await runOnce();
-          blockedDomains = extractBlockedDomains(`${res.error ?? ''}\n${res.stderr}`);
+          blockedDomains = mergeBlockedDomains(
+            `${res.error ?? ''}\n${res.stderr}`,
+            readNetworkBlockedTargets(res),
+          );
         }
       }
 
@@ -953,6 +966,7 @@ export class SandboxSession {
         }
         const outTrunc = truncateUtf8(osRes.stdout, this.config.limits.maxOutputBytes);
         const errTrunc = truncateUtf8(stderr, this.config.limits.maxOutputBytes);
+        const osBlockedDomains = mergeBlockedDomains(stderr, readNetworkBlockedTargets(osRes));
         return {
           runtime: 'os',
           exitCode,
@@ -963,6 +977,7 @@ export class SandboxSession {
           durationMs: osRes.durationMs,
           ...(rolledBack ? { rolledBack: true } : {}),
           ...(syncCommit ? { syncCommit } : {}),
+          ...(osBlockedDomains.length > 0 ? { blockedDomains: osBlockedDomains } : {}),
         };
       }
 
@@ -997,6 +1012,7 @@ export class SandboxSession {
             stderrTruncated: res.stderrTruncated,
             durationMs: res.stats.durationMs,
             escalationHint: res.escalationHint,
+            networkBlockedTargets: readNetworkBlockedTargets(res),
           };
         }
         const res = await scopedView.exec(params.script, {
@@ -1018,6 +1034,7 @@ export class SandboxSession {
           stderrTruncated: Boolean(res.stderrTruncated),
           durationMs: res.durationMs,
           escalationHint: res.escalationHint,
+          networkBlockedTargets: readNetworkBlockedTargets(res),
         };
       };
 
@@ -1073,6 +1090,7 @@ export class SandboxSession {
           }
           const outTrunc = truncateUtf8(osRes.stdout, this.config.limits.maxOutputBytes);
           const errTrunc = truncateUtf8(stderr, this.config.limits.maxOutputBytes);
+          const osBlockedDomains = mergeBlockedDomains(stderr, readNetworkBlockedTargets(osRes));
           return {
             runtime: 'os',
             escalatedFrom: 'bash',
@@ -1084,10 +1102,11 @@ export class SandboxSession {
             durationMs: osRes.durationMs,
             ...(rolledBack ? { rolledBack: true } : {}),
             ...(syncCommit ? { syncCommit } : {}),
+            ...(osBlockedDomains.length > 0 ? { blockedDomains: osBlockedDomains } : {}),
           };
         }
 
-        let blockedDomains = extractBlockedDomains(bashRes.stderr);
+        let blockedDomains = mergeBlockedDomains(bashRes.stderr, bashRes.networkBlockedTargets);
         if (
           bashRes.exitCode !== 0 &&
           this.network.getMode() === 'ask' &&
@@ -1101,7 +1120,7 @@ export class SandboxSession {
           if (approval.approved && approval.approvedDomains.length > 0) {
             netPolicy = this.network.toNanocellPolicy();
             bashRes = await runBashOnce();
-            blockedDomains = extractBlockedDomains(bashRes.stderr);
+            blockedDomains = mergeBlockedDomains(bashRes.stderr, bashRes.networkBlockedTargets);
           }
         }
 
