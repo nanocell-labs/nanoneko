@@ -42,6 +42,7 @@
     "dist/config",
     "dist/federation",
     "dist/hooks",
+    "dist/management",
     "dist/monitor",
     "dist/server",
     "dist/session",

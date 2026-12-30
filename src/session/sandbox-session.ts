@@ -5,7 +5,6 @@ import {
   PtcReply,
   WasiHost,
   createNanocell,
-  getSharedNativeEngine,
   isNativeVfsAdapter,
   joinPath,
   loadOsSandboxRuntime,
@@ -39,6 +38,7 @@ import {
   DEFAULT_TMP_MOUNT,
   DEFAULT_WORKSPACE_MOUNT,
   getDefaultHardDenyHostPaths,
+  getToolboxesDir,
 } from '../config/defaults.js';
 import type {
   NanonekoConfig,
@@ -303,7 +303,9 @@ export class SandboxSession {
   private workspaceSync: WorkspaceSyncMode;
   private osBackendChoice: OsSandboxBackendChoice;
   private readonly nativeEngine: NativeWasmEngine;
+  private readonly toolboxesDir: string;
   private readonly loadedToolboxes: string[] = [];
+  private activeExecutions = 0;
   private livePolicy: PolicyVfsOptions = { rules: [], defaultAccess: 'ro' };
   private livePolicyVfs!: Vfs;
   private osHost: WasiHost | null = null;
@@ -325,6 +327,7 @@ export class SandboxSession {
 
     const { canonical: primaryWorkspace } = resolveExistingHostDir(opts.workspacePaths[0]!);
     this.primaryWorkspaceHostDir = primaryWorkspace;
+    this.toolboxesDir = getToolboxesDir(opts.env, opts.homeDir);
 
     this.network = new SessionNetworkPolicy(opts.config.network);
 
@@ -335,14 +338,11 @@ export class SandboxSession {
       ]),
     );
 
-    // Use a dedicated NativeWasmEngine when optional WASI toolboxes are enabled so
-    // `cell.loadToolbox` and `execShell` execute against the exact same engine instance.
-    const hasEnabledToolboxes = Object.values(opts.config.toolboxes).some((tb) => tb.enabled);
-    this.nativeEngine = hasEnabledToolboxes
-      ? new NativeWasmEngine({
-          defaultMemoryLimitBytes: opts.config.limits.perToolMemoryBytes,
-        })
-      : getSharedNativeEngine();
+    // Allocate a session-scoped NativeWasmEngine so enabling, updating, or reloading optional
+    // WASI 0.3 ToolPacks stays isolated to this Session and never mutates the shared engine.
+    this.nativeEngine = new NativeWasmEngine({
+      defaultMemoryLimitBytes: opts.config.limits.perToolMemoryBytes,
+    });
 
     const osConfig: NanocellOsConfig = isOsBackendUsable(opts.config.os)
       ? {
@@ -438,7 +438,7 @@ export class SandboxSession {
         }
       }
 
-      // Optional WASI 0.3 toolboxes enabled in user config
+      // Optional WASI 0.3 toolboxes enabled in user config (resolved from persistent toolboxes store)
       for (const [name, tb] of Object.entries(opts.config.toolboxes)) {
         if (!tb.enabled) continue;
         try {
@@ -447,6 +447,7 @@ export class SandboxSession {
             commands: tb.commands ? [...tb.commands] : undefined,
             include: tb.include ? [...tb.include] : undefined,
             exclude: tb.exclude ? [...tb.exclude] : undefined,
+            resolveFromDir: this.toolboxesDir,
           });
           this.loadedToolboxes.push(name);
         } catch (err) {
@@ -482,6 +483,14 @@ export class SandboxSession {
 
   getLoadedToolboxNames(): readonly string[] {
     return [...this.loadedToolboxes];
+  }
+
+  get inFlightExecutionCount(): number {
+    return this.activeExecutions;
+  }
+
+  isIdle(): boolean {
+    return this.activeExecutions === 0;
   }
 
   /**
@@ -766,6 +775,7 @@ export class SandboxSession {
     const autoSnap =
       this.workspaceSync === 'auto-commit' ? this.cell.snapshot('__nanoneko_auto_commit') : null;
 
+    this.activeExecutions += 1;
     // Route both Monty and QuickJS through `this.nativeEngine` so Rust `CoreExecutor`
     // supplies the sandboxed `subprocess` runner (sharing `PolicyVfs` and loaded toolboxes).
     const runOnce = async () => {
@@ -860,6 +870,7 @@ export class SandboxSession {
         ...(blockedDomains.length > 0 ? { blockedDomains } : {}),
       };
     } finally {
+      this.activeExecutions = Math.max(0, this.activeExecutions - 1);
       if (autoSnap) {
         try {
           this.cell.deleteSnapshot(autoSnap.id);
@@ -904,6 +915,7 @@ export class SandboxSession {
     const autoSnap =
       this.workspaceSync === 'auto-commit' ? this.cell.snapshot('__nanoneko_auto_commit') : null;
 
+    this.activeExecutions += 1;
     try {
       if (selected === 'os') {
         const netPolicy = this.network.toNanocellPolicy();
@@ -1136,6 +1148,7 @@ export class SandboxSession {
         }
       }
     } finally {
+      this.activeExecutions = Math.max(0, this.activeExecutions - 1);
       if (autoSnap) {
         try {
           this.cell.deleteSnapshot(autoSnap.id);

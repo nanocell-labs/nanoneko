@@ -55,6 +55,12 @@ export function getNanonekoConfigPath(env = process.env, homeDir = os.homedir())
   return path.join(getNanonekoConfigDir(env, homeDir), 'config.toml');
 }
 
+export function getToolboxesDir(env = process.env, homeDir = os.homedir()): string {
+  const override = env.NANONEKO_TOOLBOXES_DIR?.trim();
+  if (override) return path.resolve(expandHome(override, homeDir));
+  return path.join(getNanonekoConfigDir(env, homeDir), 'toolboxes');
+}
+
 export function getHandoffLedgerPath(env = process.env, homeDir = os.homedir()): string {
   const override = env.NANONEKO_HANDOFF_LEDGER?.trim();
   if (override) return path.resolve(expandHome(override, homeDir));
@@ -151,15 +157,15 @@ export function canonicalizePath(targetPath: string): string {
 }
 
 /**
- * Atomically persist JSON to disk using a unique sibling temporary file,
+ * Atomically persist UTF-8 text to disk using a unique sibling temporary file,
  * cleaning up the temporary file if rename fails.
  */
-export function writeJsonAtomic(filePath: string, payload: unknown): void {
+export function writeTextAtomic(filePath: string, content: string): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const suffix = `${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}`;
   const tmpPath = `${filePath}.${suffix}.tmp`;
   try {
-    fs.writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    fs.writeFileSync(tmpPath, content, 'utf8');
     fs.renameSync(tmpPath, filePath);
   } catch (err) {
     try {
@@ -169,6 +175,14 @@ export function writeJsonAtomic(filePath: string, payload: unknown): void {
     }
     throw err;
   }
+}
+
+/**
+ * Atomically persist JSON to disk using a unique sibling temporary file,
+ * cleaning up the temporary file if rename fails.
+ */
+export function writeJsonAtomic(filePath: string, payload: unknown): void {
+  writeTextAtomic(filePath, `${JSON.stringify(payload, null, 2)}\n`);
 }
 
 /**

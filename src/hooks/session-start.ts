@@ -4,10 +4,12 @@ import { loadToolboxManifest } from '@nanocell/core';
 import {
   getGlobalAgyMcpConfigPath,
   getHandoffLedgerPath,
+  getToolboxesDir,
   isMainModule,
 } from '../config/defaults.js';
 import { loadNanonekoConfig } from '../config/loader.js';
 import { HandoffLedger, discoverAdoptableMcpServers } from '../federation/handoff-ledger.js';
+import { deriveShortWitNamespace } from '../management/toolbox-service.js';
 import { SessionBindingRegistry } from '../session/session-registry.js';
 
 export interface SessionStartHookInput {
@@ -39,28 +41,16 @@ export interface SessionStartContextOptions {
   readonly homeDir?: string;
 }
 
-function deriveShortWitNamespace(raw: string): string {
-  const trimmed = raw.trim();
-  const colonIdx = trimmed.indexOf(':');
-  const slashIdx = trimmed.indexOf('/');
-  if (colonIdx >= 0 && slashIdx > colonIdx) {
-    return trimmed.slice(colonIdx + 1, slashIdx);
-  }
-  if (slashIdx >= 0) {
-    return trimmed.slice(0, slashIdx);
-  }
-  return trimmed;
-}
-
 function summarizeToolboxNamespaces(
   toolboxes: Readonly<Record<string, { readonly enabled: boolean; readonly source: string }>>,
+  resolveFromDir: string,
 ): string[] {
   const items: string[] = [];
   for (const [id, entry] of Object.entries(toolboxes)) {
     if (!entry.enabled) continue;
     const witNamespaces = new Set<string>();
     try {
-      const manifest = loadToolboxManifest(entry.source);
+      const manifest = loadToolboxManifest(entry.source, resolveFromDir);
       for (const comp of manifest.components) {
         if (!comp.ptc?.enabled) continue;
         if (comp.ptc.namespace) {
@@ -150,7 +140,7 @@ export function handleSessionStartPayload(
     syncMode = cfg.workspaceSync;
     netMode = cfg.network.mode;
     allowOverlayCommit = cfg.ptc.allowOverlayCommit;
-    toolboxSummary = summarizeToolboxNamespaces(cfg.toolboxes);
+    toolboxSummary = summarizeToolboxNamespaces(cfg.toolboxes, getToolboxesDir(env, homeDir));
     for (const name of Object.keys(cfg.mcpServers)) {
       federatedNames.add(name);
     }

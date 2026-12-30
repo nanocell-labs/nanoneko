@@ -31,6 +31,8 @@ import type {
   PtcConfig,
   ResourceLimitsConfig,
   ToolboxConfigEntry,
+  UiConfig,
+  UiLocaleChoice,
 } from './schema.js';
 
 function asTable(value: unknown): TomlTable | undefined {
@@ -95,6 +97,13 @@ function parseOsDistro(value: unknown): OsDistroChoice | undefined {
   if (!raw) return undefined;
   if (raw === 'debian' || raw === 'alpine' || raw === 'busybox') return raw;
   throw new Error(`Invalid os.distro '${raw}' (expected 'debian' | 'alpine' | 'busybox')`);
+}
+
+function parseUiLocale(value: unknown): UiLocaleChoice | undefined {
+  const raw = asString(value);
+  if (!raw) return undefined;
+  if (raw === 'auto' || raw === 'en-US' || raw === 'zh-CN') return raw;
+  throw new Error(`Invalid ui.locale '${raw}' (expected 'auto' | 'en-US' | 'zh-CN')`);
 }
 
 function parseHostMountMode(value: unknown, fallback: HostMountMode = 'ro'): HostMountMode {
@@ -201,6 +210,9 @@ export function createDefaultConfig(): NanonekoConfig {
     ptc: {
       allowOverlayCommit: false,
     },
+    ui: {
+      locale: 'auto',
+    },
     os: {
       enabled: true,
       backend: 'auto',
@@ -236,6 +248,7 @@ export function createDefaultConfig(): NanonekoConfig {
 interface ParsedPartialConfig {
   workspaceSync?: WorkspaceSyncMode;
   ptc?: Partial<PtcConfig>;
+  ui?: Partial<UiConfig>;
   os?: Partial<OsSandboxConfig>;
   network?: Partial<NetworkConfig>;
   limits?: Partial<ResourceLimitsConfig>;
@@ -265,6 +278,15 @@ export function parseNanonekoToml(
     const allowOverlayCommit = asBool(ptcTable.allow_overlay_commit ?? ptcTable.allowOverlayCommit);
     if (allowOverlayCommit !== undefined) {
       ptcCfg = { allowOverlayCommit };
+    }
+  }
+
+  let uiCfg: Partial<UiConfig> | undefined;
+  const uiTable = asTable(raw.ui);
+  if (uiTable) {
+    const locale = parseUiLocale(uiTable.locale);
+    if (locale !== undefined) {
+      uiCfg = { locale };
     }
   }
 
@@ -352,6 +374,7 @@ export function parseNanonekoToml(
   return {
     workspaceSync,
     ptc: ptcCfg,
+    ui: uiCfg,
     os: osCfg,
     network: networkCfg,
     limits: limitsCfg,
@@ -413,6 +436,9 @@ export function loadNanonekoConfig(opts: LoadNanonekoConfigOptions = {}): Nanone
       workspaceSync: parsed.workspaceSync ?? merged.workspaceSync,
       ptc: {
         allowOverlayCommit: parsed.ptc?.allowOverlayCommit ?? merged.ptc.allowOverlayCommit,
+      },
+      ui: {
+        locale: parsed.ui?.locale ?? merged.ui.locale,
       },
       os: {
         enabled: parsed.os?.enabled ?? merged.os.enabled,

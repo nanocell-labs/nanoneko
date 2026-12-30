@@ -190,6 +190,100 @@ export class SessionManager {
     return rebuilt;
   }
 
+  /**
+   * Reload updated global/workspace configuration (including ToolPacks and `ptc.allow_overlay_commit`)
+   * across live Sessions ONLY when each Session is idle and has no uncommitted CoW overlay edits.
+   * Busy or dirty sessions are left untouched and reported clearly so callers can retry when idle.
+   */
+  async reloadIdleSessions(): Promise<
+    ReadonlyArray<{
+      readonly sessionId: string;
+      readonly status: 'reloaded' | 'busy' | 'dirty-overlay';
+      readonly inFlightCount?: number;
+      readonly dirtyCount?: number;
+      readonly reason?: string;
+    }>
+  > {
+    const outcomes: Array<{
+      readonly sessionId: string;
+      readonly status: 'reloaded' | 'busy' | 'dirty-overlay';
+      readonly inFlightCount?: number;
+      readonly dirtyCount?: number;
+      readonly reason?: string;
+    }> = [];
+
+    for (const current of this.listSessions()) {
+      const sid = current.sessionId;
+      if (!current.isIdle()) {
+        outcomes.push({
+          sessionId: sid,
+          status: 'busy',
+          inFlightCount: current.inFlightExecutionCount,
+          reason: `Session '${sid}' has ${current.inFlightExecutionCount} call(s) in flight; changes will apply after it becomes idle.`,
+        });
+        continue;
+      }
+
+      const dirty = current.measureOverlayDirty();
+      if (dirty.total > 0) {
+        outcomes.push({
+          sessionId: sid,
+          status: 'dirty-overlay',
+          dirtyCount: dirty.total,
+          reason: `Session '${sid}' has ${dirty.total} staged CoW overlay change(s); commit or discard before reloading.`,
+        });
+        continue;
+      }
+
+      const workspaces = current.mounts
+        .listHostMounts()
+        .filter((m) => current.mounts.isWorkspaceMount(m.canonicalGuestPath) && m.hostDir)
+        .map((m) => m.hostDir!);
+      const wsList = workspaces.length > 0 ? workspaces : [current.primaryWorkspaceHostDir];
+      const syncMode = current.getWorkspaceSyncMode();
+      const netMode = current.network.getMode();
+      const grantedDomains = current.network.getSessionGrantedDomains();
+
+      const freshConfig = loadNanonekoConfig({
+        configPath: this.opts.configPath,
+        workspaceDir: wsList[0],
+        env: this.opts.env,
+        homeDir: this.opts.homeDir,
+      });
+
+      await current.dispose();
+      this.sessions.delete(sid);
+      this.opts.onSessionDisposed?.(sid);
+
+      const rebuilt = new SandboxSession({
+        sessionId: sid,
+        workspacePaths: wsList,
+        config: freshConfig,
+        env: this.opts.env,
+        homeDir: this.opts.homeDir,
+        onMountApproval: this.opts.onMountApproval,
+        onNetworkApproval: this.opts.onNetworkApproval,
+        onAudit: this.opts.onSessionAudit ? (ev) => this.opts.onSessionAudit?.(sid, ev) : undefined,
+        onStateChange: this.opts.onSessionStateChange
+          ? () => this.opts.onSessionStateChange?.(sid)
+          : undefined,
+      });
+      rebuilt.setWorkspaceSyncMode(syncMode);
+      rebuilt.network.setMode(netMode);
+      if (grantedDomains.length > 0) {
+        rebuilt.network.grantDomains(grantedDomains);
+      }
+
+      if (this.opts.onSessionCreated) {
+        await this.opts.onSessionCreated(rebuilt);
+      }
+      this.sessions.set(sid, rebuilt);
+      outcomes.push({ sessionId: sid, status: 'reloaded' });
+    }
+
+    return outcomes;
+  }
+
   async disposeAll(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;

@@ -4,6 +4,7 @@ import type { WorkspaceSyncMode } from '@nanocell/harness-runtime';
 export type NetworkPolicyMode = 'allow' | 'ask' | 'bypass' | 'deny';
 export type OsSandboxBackendChoice = OsSandboxBackend | 'off';
 export type OsDistroChoice = 'debian' | 'alpine' | 'busybox';
+export type UiLocaleChoice = 'auto' | 'en-US' | 'zh-CN';
 
 export interface StdioMcpServerSpec {
   readonly type: 'stdio';
@@ -28,6 +29,10 @@ export interface HttpMcpServerSpec {
 }
 
 export type FederatedMcpServerSpec = StdioMcpServerSpec | HttpMcpServerSpec;
+
+export type StoredMcpServerSpec = FederatedMcpServerSpec & {
+  readonly disabled?: boolean;
+};
 
 export interface PreApprovedMountConfig {
   readonly hostDir: string;
@@ -66,6 +71,10 @@ export interface PtcConfig {
   readonly allowOverlayCommit: boolean;
 }
 
+export interface UiConfig {
+  readonly locale: UiLocaleChoice;
+}
+
 export interface ResourceLimitsConfig {
   readonly perToolMemoryBytes: number;
   readonly quickJsMemoryBytes: number;
@@ -80,6 +89,7 @@ export interface NanonekoConfig {
   readonly configPath?: string;
   readonly workspaceSync: WorkspaceSyncMode;
   readonly ptc: PtcConfig;
+  readonly ui: UiConfig;
   readonly os: OsSandboxConfig;
   readonly network: NetworkConfig;
   readonly limits: ResourceLimitsConfig;
