@@ -1,17 +1,17 @@
 minimumReleaseAgeExclude:
-  - '@nanocell/core@0.4.3'
+  - '@nanocell/core@0.4.4'
   - '@nanocell/harness-runtime@0.3.2'
-  - '@nanocell/native-darwin-arm64@0.4.3'
-  - '@nanocell/native-linux-arm64-gnu@0.4.3'
-  - '@nanocell/native-linux-x64-gnu@0.4.3'
-  - '@nanocell/native-win32-x64-msvc@0.4.3'
-  - '@nanocell/native@0.4.3'
+  - '@nanocell/native-darwin-arm64@0.4.4'
+  - '@nanocell/native-linux-arm64-gnu@0.4.4'
+  - '@nanocell/native-linux-x64-gnu@0.4.4'
+  - '@nanocell/native-win32-x64-msvc@0.4.4'
+  - '@nanocell/native@0.4.4'
   - '@nanocell/toolbox@0.3.14'
-  - '@nanocell/vfs@0.4.3'
-  - '@nanocell/wasi-host@0.4.3'
+  - '@nanocell/vfs@0.4.4'
+  - '@nanocell/wasi-host@0.4.4'
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
   vite-plus: 1.12.0
 overrides:
   vite@*: 'catalog:'
-  '@nanocell/core': '^0.4.3'
+  '@nanocell/core': '^0.4.4'

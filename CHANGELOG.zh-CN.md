@@ -24,8 +24,8 @@
 
 ### 变更
 
-- **上游 `@nanocell/core@^0.4.3`、纯 Rust OS Sandbox 与原生 Rust BM25 搜索**：
-  - 升级 `@nanocell/core` 至 `^0.4.3`、`@nanocell/toolbox` 至 `0.3.14`，移除废弃的 `@nanocell/runtime-wasm-os` 与 Node.js JSPI 门禁（`engines.node >= 22.18.0`），将 `ptc_discover(action: "search")` 切换至原生 Rust BM25 引擎，透传 `NANOCELL_ROOT_DIR` 并支持 `toolboxes.*.commands` 筛选。
+- **上游 `@nanocell/core@^0.4.4`、纯 Rust OS Sandbox 与原生 Rust BM25 搜索**：
+  - 升级 `@nanocell/core` 至 `^0.4.4`（含二期直编译 `KWIR` 原生 JIT、9P2000.L 属主修复、WASI 0.3 `metadata_hash` / `sed -i` 修复、Bash `networkBlockedTargets` 透传以及 QuickJS/Monty/WIT PTC 运行时修复）、`@nanocell/toolbox` 至 `0.3.14`，移除废弃的 `@nanocell/runtime-wasm-os` 与 Node.js JSPI 门禁（`engines.node >= 22.18.0`），将 `ptc_discover(action: "search")` 切换至原生 Rust BM25 引擎，透传 `NANOCELL_ROOT_DIR` 并支持 `toolboxes.*.commands` 筛选。
 
 ### 修复
 

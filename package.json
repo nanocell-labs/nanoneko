@@ -73,7 +73,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
-    "@nanocell/core": "^0.4.3",
+    "@nanocell/core": "^0.4.4",
     "@nanocell/harness-runtime": "^0.3.2",
     "zod": "^3.25.76"
   },

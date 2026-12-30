@@ -24,8 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- **Upstream `@nanocell/core@^0.4.3`, Pure-Rust OS Sandbox & Native BM25 Discovery**:
-  - Upgraded `@nanocell/core` to `^0.4.3` and `@nanocell/toolbox` to `0.3.14`, removed deprecated `@nanocell/runtime-wasm-os` and Node.js JSPI runtime gates (`engines.node >= 22.18.0`), switched `ptc_discover(action: "search")` to Nanocell's native Rust BM25 search engine, forwarded `NANOCELL_ROOT_DIR`, and added `toolboxes.*.commands` filtering.
+- **Upstream `@nanocell/core@^0.4.4`, Pure-Rust OS Sandbox & Native BM25 Discovery**:
+  - Upgraded `@nanocell/core` to `^0.4.4` (including Phase 2 direct `KWIR` native JIT, 9P2000.L guest ownership fix, WASI 0.3 `metadata_hash` / `sed -i` fix, Bash `networkBlockedTargets`, and QuickJS/Monty/WIT PTC runtime fixes) and `@nanocell/toolbox` to `0.3.14`, removed deprecated `@nanocell/runtime-wasm-os` and Node.js JSPI runtime gates (`engines.node >= 22.18.0`), switched `ptc_discover(action: "search")` to Nanocell's native Rust BM25 search engine, forwarded `NANOCELL_ROOT_DIR`, and added `toolboxes.*.commands` filtering.
 
 ### Fixed
 
