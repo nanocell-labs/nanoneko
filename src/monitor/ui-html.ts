@@ -18,7 +18,8 @@ function safeEmbedJson(value: unknown): string {
 
 /**
  * Render the self-contained, zero-CDN, default-deny CSP HTML bundle for Antigravity
- * App MCP Apps (`aux_pane` and `global` entrypoints).
+ * App MCP Apps (`aux_pane` and `global` entrypoints): the 4-tab **Sandbox Console**
+ * (`Monitor` [unmodified read-only Sandbox Monitor], `MCP Servers`, `ToolPacks`, `Settings`).
  */
 export function renderMonitorHtml(
   opts: {
@@ -38,7 +39,7 @@ export function renderMonitorHtml(
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Nanoneko Sandbox Monitor</title>
+<title>Nanoneko Sandbox Console</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -150,6 +151,7 @@ export function renderMonitorHtml(
     gap: 8px;
     padding-bottom: 8px;
     border-bottom: 1px solid var(--nk-border);
+    flex-shrink: 0;
   }
 
   .brand {
@@ -221,23 +223,113 @@ export function renderMonitorHtml(
     align-items: center;
     gap: 5px;
   }
-  select, button {
+  .monitor-only { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hidden { display: none !important; }
+
+  select, button, input, textarea {
     font: inherit;
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--nk-text);
     background: var(--nk-surface);
     border: 1px solid var(--nk-border);
     border-radius: 5px;
-    padding: 3px 8px;
-    cursor: pointer;
+    padding: 4px 8px;
     line-height: 1.4;
   }
-  select:hover, button:hover {
+  button {
+    font-size: 11.5px;
+    padding: 3px 8px;
+    cursor: pointer;
+  }
+  select {
+    font-size: 11.5px;
+    padding: 3px 8px;
+    cursor: pointer;
+  }
+  select:hover, button:hover:not(:disabled) {
     background: var(--nk-surface-alt);
   }
-  select:focus-visible, button:focus-visible {
+  button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  button.btn-primary {
+    background: var(--nk-info);
+    border-color: var(--nk-info);
+    color: #ffffff;
+    font-weight: 500;
+  }
+  button.btn-primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+    background: var(--nk-info);
+  }
+  button.btn-danger {
+    color: var(--nk-err);
+    border-color: var(--nk-border);
+  }
+  button.btn-danger:hover:not(:disabled) {
+    background: var(--nk-err-bg);
+    border-color: var(--nk-err);
+  }
+  select:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible {
     outline: 2px solid var(--nk-info);
     outline-offset: 1px;
+  }
+
+  /* Lightweight Sandbox Console 4-tab bar */
+  .console-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-bottom: 1px solid var(--nk-border);
+    padding-bottom: 6px;
+    flex-shrink: 0;
+    overflow-x: auto;
+  }
+  .console-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--nk-muted);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .console-tab:hover {
+    color: var(--nk-text);
+    background: var(--nk-surface-alt);
+  }
+  .console-tab.active {
+    background: var(--nk-surface);
+    border-color: var(--nk-border);
+    color: var(--nk-text);
+    font-weight: 600;
+  }
+  .tab-count {
+    font-size: 10.5px;
+    padding: 0 5px;
+    border-radius: 99px;
+    background: var(--nk-surface-alt);
+    color: var(--nk-muted);
+  }
+  .console-tab.active .tab-count {
+    background: var(--nk-info-bg);
+    color: var(--nk-info);
+  }
+
+  .tab-view {
+    display: none;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    gap: 8px;
+  }
+  .tab-view.active {
+    display: flex;
   }
 
   /* Custom theme-matched dropdowns (avoids native Windows white <select> popups) */
@@ -338,34 +430,38 @@ export function renderMonitorHtml(
   }
 
   /* Subtle host-matched scrollbars */
-  .panel-scroll, .feed, .dropdown-menu {
+  .panel-scroll, .feed, .dropdown-menu, .mgmt-scroll {
     scrollbar-width: thin;
     scrollbar-color: var(--nk-border) transparent;
   }
   .panel-scroll::-webkit-scrollbar,
   .feed::-webkit-scrollbar,
-  .dropdown-menu::-webkit-scrollbar {
+  .dropdown-menu::-webkit-scrollbar,
+  .mgmt-scroll::-webkit-scrollbar {
     width: 7px;
     height: 7px;
   }
   .panel-scroll::-webkit-scrollbar-track,
   .feed::-webkit-scrollbar-track,
-  .dropdown-menu::-webkit-scrollbar-track {
+  .dropdown-menu::-webkit-scrollbar-track,
+  .mgmt-scroll::-webkit-scrollbar-track {
     background: transparent;
   }
   .panel-scroll::-webkit-scrollbar-thumb,
   .feed::-webkit-scrollbar-thumb,
-  .dropdown-menu::-webkit-scrollbar-thumb {
+  .dropdown-menu::-webkit-scrollbar-thumb,
+  .mgmt-scroll::-webkit-scrollbar-thumb {
     background: var(--nk-border);
     border-radius: 99px;
   }
   .panel-scroll::-webkit-scrollbar-thumb:hover,
   .feed::-webkit-scrollbar-thumb:hover,
-  .dropdown-menu::-webkit-scrollbar-thumb:hover {
+  .dropdown-menu::-webkit-scrollbar-thumb:hover,
+  .mgmt-scroll::-webkit-scrollbar-thumb:hover {
     background: var(--nk-muted);
   }
 
-  /* Live Execution Ribbon — primary focal signal */
+  /* ===== UNMODIFIED MONITOR VIEW STYLES ===== */
   .ribbon {
     border: 1px solid var(--nk-border);
     border-left: 3px solid var(--nk-border);
@@ -419,15 +515,9 @@ export function renderMonitorHtml(
     min-height: 0;
     gap: 0;
   }
-  .col-left {
-    width: 100%;
-  }
-  .col-right {
-    width: 100%;
-    flex: 1;
-  }
+  .col-left { width: 100%; }
+  .col-right { width: 100%; flex: 1; }
 
-  /* Draggable splitters */
   .splitter {
     position: relative;
     flex-shrink: 0;
@@ -450,30 +540,13 @@ export function renderMonitorHtml(
     background: var(--nk-info);
     opacity: 1;
   }
-  .splitter-row {
-    height: 10px;
-    width: 100%;
-    cursor: row-resize;
-  }
-  .splitter-row::before {
-    width: 36px;
-    height: 3px;
-  }
-  .splitter-col {
-    height: 10px;
-    width: 100%;
-    cursor: row-resize;
-  }
-  .splitter-col::before {
-    width: 36px;
-    height: 3px;
-  }
+  .splitter-row { height: 10px; width: 100%; cursor: row-resize; }
+  .splitter-row::before { width: 36px; height: 3px; }
+  .splitter-col { height: 10px; width: 100%; cursor: row-resize; }
+  .splitter-col::before { width: 36px; height: 3px; }
 
   @media (min-width: 780px) {
-    .grid {
-      flex-direction: row;
-      align-items: stretch;
-    }
+    .grid { flex-direction: row; align-items: stretch; }
     .col-left {
       width: var(--nk-left-w, 37%);
       min-width: 240px;
@@ -481,23 +554,10 @@ export function renderMonitorHtml(
       height: 100%;
       flex-shrink: 0;
     }
-    .col-right {
-      flex: 1;
-      min-width: 260px;
-      height: 100%;
-    }
-    .splitter-col {
-      width: 10px;
-      height: 100%;
-      cursor: col-resize;
-    }
-    .splitter-col::before {
-      width: 3px;
-      height: 36px;
-    }
-    #activityBottomSplitter {
-      display: none;
-    }
+    .col-right { flex: 1; min-width: 260px; height: 100%; }
+    .splitter-col { width: 10px; height: 100%; cursor: col-resize; }
+    .splitter-col::before { width: 3px; height: 36px; }
+    #activityBottomSplitter { display: none; }
   }
 
   .panel {
@@ -521,28 +581,16 @@ export function renderMonitorHtml(
     font-size: 12px;
     flex-shrink: 0;
   }
-  .panel-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-  }
-  #activityPanel {
-    height: 320px;
-  }
+  .panel-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+  #activityPanel { height: 320px; }
   @media (min-width: 780px) {
     #topologyPanel { flex: var(--nk-p1-grow, 1.15) 1 0%; }
     #occupancyPanel { flex: var(--nk-p2-grow, 1.25) 1 0%; }
     #processesPanel { flex: var(--nk-p3-grow, 0.75) 1 0%; }
-    #activityPanel {
-      flex: 1 1 0%;
-      height: 100%;
-    }
+    #activityPanel { flex: 1 1 0%; height: 100%; }
   }
 
-  .kv-list {
-    display: flex;
-    flex-direction: column;
-  }
+  .kv-list { display: flex; flex-direction: column; }
   .kv-row {
     display: flex;
     align-items: center;
@@ -553,175 +601,47 @@ export function renderMonitorHtml(
   }
   .kv-row:last-child { border-bottom: none; }
   .kv-label { color: var(--nk-muted); font-size: 12px; white-space: nowrap; }
-  .kv-val {
-    font-size: 12px;
-    text-align: right;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  .kv-val { font-size: 12px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .metrics-stack {
-    display: flex;
-    flex-direction: column;
-  }
-  .metric-band {
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--nk-border);
-    min-width: 0;
-  }
-  .metric-band:last-child {
-    border-bottom: none;
-  }
-  .metric-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .metric-inline {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 4px 12px;
-    margin-top: 2px;
-  }
-  .metric-chips {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 10px;
-  }
-  .metric-chip {
-    font-size: 11px;
-    color: var(--nk-muted);
-    white-space: nowrap;
-  }
-  .metrics-row {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
-    border-bottom: 1px solid var(--nk-border);
-  }
-  .metric-cell {
-    padding: 8px 10px;
-    border-right: 1px solid var(--nk-border);
-    min-width: 0;
-  }
-  .metric-cell:last-child {
-    border-right: none;
-  }
+  .metrics-stack { display: flex; flex-direction: column; }
+  .metric-band { padding: 8px 10px; border-bottom: 1px solid var(--nk-border); min-width: 0; }
+  .metric-band:last-child { border-bottom: none; }
+  .metric-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .metric-inline { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-top: 2px; }
+  .metric-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  .metric-chip { font-size: 11px; color: var(--nk-muted); white-space: nowrap; }
+  .metrics-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); border-bottom: 1px solid var(--nk-border); }
+  .metric-cell { padding: 8px 10px; border-right: 1px solid var(--nk-border); min-width: 0; }
+  .metric-cell:last-child { border-right: none; }
   .metric-label { font-size: 11.5px; color: var(--nk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .metric-value { font-size: 15px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
   .metric-sub { font-size: 11px; color: var(--nk-muted); margin-top: 2px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  .bar-track {
-    height: 5px;
-    border-radius: 3px;
-    background: var(--nk-surface-alt);
-    border: 1px solid var(--nk-border);
-    overflow: hidden;
-    margin-top: 5px;
-  }
-  .bar-fill {
-    height: 100%;
-    background: var(--nk-info);
-    transition: width 160ms linear;
-  }
+  .bar-track { height: 5px; border-radius: 3px; background: var(--nk-surface-alt); border: 1px solid var(--nk-border); overflow: hidden; margin-top: 5px; }
+  .bar-fill { height: 100%; background: var(--nk-info); transition: width 160ms linear; }
   .bar-fill.warn { background: var(--nk-warn); }
   .bar-fill.err { background: var(--nk-err); }
 
-  .filters {
-    display: inline-flex;
-    gap: 4px;
-  }
-  .chip {
-    padding: 2px 7px;
-    font-size: 11.5px;
-    border-radius: 4px;
-    background: transparent;
-    border: 1px solid transparent;
-    color: var(--nk-muted);
-  }
-  .chip.active {
-    background: var(--nk-surface);
-    border-color: var(--nk-border);
-    color: var(--nk-text);
-    font-weight: 600;
-  }
+  .filters { display: inline-flex; gap: 4px; }
+  .chip { padding: 2px 7px; font-size: 11.5px; border-radius: 4px; background: transparent; border: 1px solid transparent; color: var(--nk-muted); }
+  .chip.active { background: var(--nk-surface); border-color: var(--nk-border); color: var(--nk-text); font-weight: 600; }
 
-  .feed {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-  }
-  .feed-item {
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--nk-border);
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
+  .feed { flex: 1; min-height: 0; overflow-y: auto; }
+  .feed-item { padding: 6px 10px; border-bottom: 1px solid var(--nk-border); display: flex; flex-direction: column; gap: 3px; }
   .feed-item:last-child { border-bottom: none; }
-  .feed-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-  }
-  .feed-tags {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 5px;
-    min-width: 0;
-  }
+  .feed-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .feed-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
   .feed-time { font-size: 11px; color: var(--nk-muted); white-space: nowrap; }
-  .feed-summary {
-    font-size: 12px;
-    color: var(--nk-text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .feed-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 10px;
-    font-size: 11px;
-    color: var(--nk-muted);
-  }
-  .feed-meta span + span::before {
-    content: '·';
-    margin-right: 10px;
-    opacity: 0.6;
-  }
+  .feed-summary { font-size: 12px; color: var(--nk-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .feed-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--nk-muted); }
+  .feed-meta span + span::before { content: '·'; margin-right: 10px; opacity: 0.6; }
 
-  .proc-row {
-    padding: 7px 10px;
-    border-bottom: 1px solid var(--nk-border);
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
+  .proc-row { padding: 7px 10px; border-bottom: 1px solid var(--nk-border); display: flex; flex-direction: column; gap: 4px; }
   .proc-row:last-child { border-bottom: none; }
-  .proc-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-  }
+  .proc-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 
-  .empty-state {
-    padding: 24px 16px;
-    text-align: center;
-    color: var(--nk-muted);
-  }
-  .empty-state h3 {
-    margin: 0 0 6px;
-    font-size: 13.5px;
-    color: var(--nk-text);
-  }
+  .empty-state { padding: 20px 16px; text-align: center; color: var(--nk-muted); }
+  .empty-state h3 { margin: 0 0 6px; font-size: 13.5px; color: var(--nk-text); }
   .empty-state p { margin: 0; font-size: 12px; }
 
   .footer {
@@ -734,6 +654,214 @@ export function renderMonitorHtml(
     border-top: 1px solid var(--nk-border);
     font-size: 11.5px;
     color: var(--nk-muted);
+    flex-shrink: 0;
+  }
+
+  /* ===== MANAGEMENT TABS STYLES (MCP SERVERS / TOOLPACKS / SETTINGS) ===== */
+  .notice-bar {
+    padding: 7px 10px;
+    border-radius: var(--nk-radius);
+    border: 1px solid var(--nk-border);
+    background: var(--nk-info-bg);
+    color: var(--nk-text);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .notice-bar.ok { background: var(--nk-ok-bg); border-color: var(--nk-ok); }
+  .notice-bar.warn { background: var(--nk-warn-bg); border-color: var(--nk-warn); }
+  .notice-bar.err { background: var(--nk-err-bg); border-color: var(--nk-err); }
+  .notice-dismiss {
+    border: none;
+    background: transparent;
+    padding: 0 4px;
+    color: var(--nk-muted);
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  .mgmt-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-right: 2px;
+  }
+  .mgmt-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .mgmt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .mgmt-card {
+    border: 1px solid var(--nk-border);
+    border-radius: var(--nk-radius);
+    background: var(--nk-surface);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .mgmt-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--nk-surface-alt);
+    border-bottom: 1px solid var(--nk-border);
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .mgmt-list { display: flex; flex-direction: column; }
+  .mgmt-item {
+    padding: 10px;
+    border-bottom: 1px solid var(--nk-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .mgmt-item:last-child { border-bottom: none; }
+  .mgmt-item-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .mgmt-item-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    font-size: 12.5px;
+    min-width: 0;
+  }
+  .mgmt-item-sub {
+    font-size: 11.5px;
+    color: var(--nk-muted);
+    word-break: break-all;
+  }
+  .pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .pill {
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    background: var(--nk-surface-alt);
+    border: 1px solid var(--nk-border);
+    color: var(--nk-text);
+  }
+  .pill.wit {
+    background: var(--nk-info-bg);
+    border-color: transparent;
+    color: var(--nk-info);
+  }
+
+  .form-panel {
+    border: 1px solid var(--nk-info);
+    border-radius: var(--nk-radius);
+    background: var(--nk-surface);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .field label {
+    font-size: 11.5px;
+    color: var(--nk-muted);
+    font-weight: 500;
+  }
+  .field input, .field textarea, .field select {
+    width: 100%;
+  }
+  .field textarea {
+    min-height: 54px;
+    resize: vertical;
+  }
+
+  .setting-row {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--nk-border);
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) minmax(170px, 280px);
+    gap: 10px;
+    align-items: start;
+  }
+  @media (max-width: 620px) {
+    .setting-row { grid-template-columns: 1fr; }
+  }
+  .setting-row:last-child { border-bottom: none; }
+  .setting-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .setting-label {
+    font-weight: 500;
+    font-size: 12.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .setting-desc { font-size: 11.5px; color: var(--nk-muted); }
+  .setting-warn {
+    margin-top: 4px;
+    padding: 5px 8px;
+    border-radius: 4px;
+    background: var(--nk-warn-bg);
+    color: var(--nk-warn);
+    font-size: 11.5px;
+  }
+  .setting-control {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .setting-control input[type="text"],
+  .setting-control input[type="number"],
+  .setting-control select,
+  .setting-control textarea {
+    width: 100%;
+  }
+  .toggle-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .toggle-wrap input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--nk-info);
+    cursor: pointer;
   }
 </style>
 </head>
@@ -743,21 +871,24 @@ export function renderMonitorHtml(
     <div class="brand">
       <span id="statusDot" class="status-dot"></span>
       <div class="title-wrap">
-        <span class="title" id="appTitle">Sandbox Monitor</span>
+        <span class="title" id="appTitle">Sandbox Console</span>
         <span class="badge" id="readOnlyBadge">Read-only</span>
         <span class="badge" id="stateBadge">Idle</span>
       </div>
     </div>
     <div class="toolbar">
-      <div class="dropdown" id="sessionDropdown">
-        <button id="sessionTrigger" class="dropdown-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
-          <span class="dropdown-label" id="sessionTriggerLabel"></span>
-          <svg class="dropdown-caret" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 4.25L6 7.75L9.5 4.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-        <div id="sessionMenu" class="dropdown-menu align-right-wide" role="listbox"></div>
+      <div id="monitorToolbarControls" class="monitor-only">
+        <div class="dropdown" id="sessionDropdown">
+          <button id="sessionTrigger" class="dropdown-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+            <span class="dropdown-label" id="sessionTriggerLabel"></span>
+            <svg class="dropdown-caret" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 4.25L6 7.75L9.5 4.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div id="sessionMenu" class="dropdown-menu align-right-wide" role="listbox"></div>
+        </div>
+        <button id="pauseBtn" type="button">Pause</button>
+        <button id="refreshBtn" type="button">Refresh</button>
+        <button id="copyBtn" type="button">Copy JSON</button>
       </div>
-      <button id="pauseBtn" type="button">Pause</button>
-      <button id="refreshBtn" type="button">Refresh</button>
       <div class="dropdown" id="localeDropdown">
         <button id="localeTrigger" class="dropdown-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
           <span class="dropdown-label" id="localeTriggerLabel"></span>
@@ -765,52 +896,115 @@ export function renderMonitorHtml(
         </button>
         <div id="localeMenu" class="dropdown-menu align-right" role="listbox"></div>
       </div>
-      <button id="copyBtn" type="button">Copy JSON</button>
     </div>
   </header>
 
-  <section id="liveRibbon" class="ribbon" aria-live="polite"></section>
+  <nav class="console-tabs" role="tablist" id="consoleTabs">
+    <button type="button" role="tab" class="console-tab active" data-tab="monitor" aria-selected="true">
+      <span id="tabLabelMonitor">Monitor</span>
+    </button>
+    <button type="button" role="tab" class="console-tab" data-tab="mcp" aria-selected="false">
+      <span id="tabLabelMcp">MCP Servers</span>
+      <span id="tabCountMcp" class="tab-count mono hidden">0</span>
+    </button>
+    <button type="button" role="tab" class="console-tab" data-tab="toolboxes" aria-selected="false">
+      <span id="tabLabelToolboxes">ToolPacks</span>
+      <span id="tabCountToolboxes" class="tab-count mono hidden">0</span>
+    </button>
+    <button type="button" role="tab" class="console-tab" data-tab="settings" aria-selected="false">
+      <span id="tabLabelSettings">Settings</span>
+    </button>
+  </nav>
 
-  <main id="contentGrid" class="grid">
-    <div id="leftCol" class="col col-left">
-      <section class="panel" id="topologyPanel">
-        <div class="panel-head"><span id="topologyHeading"></span><span id="workspaceTag" class="mono" style="font-weight:400;color:var(--nk-muted);overflow:hidden;text-overflow:ellipsis;max-width:60%;white-space:nowrap;"></span></div>
-        <div class="kv-list panel-scroll" id="topologyBody"></div>
-      </section>
+  <div id="consoleNotice" class="notice-bar hidden" role="status" aria-live="polite">
+    <span id="consoleNoticeText"></span>
+    <button type="button" class="notice-dismiss" id="consoleNoticeDismiss" aria-label="Dismiss">&times;</button>
+  </div>
 
-      <div id="splitLeft1" class="splitter splitter-row" role="separator" aria-orientation="horizontal" tabindex="0"></div>
+  <!-- TAB 1: UNMODIFIED READ-ONLY SANDBOX MONITOR -->
+  <div id="tabMonitor" class="tab-view active" role="tabpanel">
+    <section id="liveRibbon" class="ribbon" aria-live="polite"></section>
 
-      <section class="panel" id="occupancyPanel">
-        <div class="panel-head"><span id="occupancyHeading"></span></div>
-        <div class="panel-scroll"><div class="metrics-stack" id="occupancyBody"></div></div>
-      </section>
+    <main id="contentGrid" class="grid">
+      <div id="leftCol" class="col col-left">
+        <section class="panel" id="topologyPanel">
+          <div class="panel-head"><span id="topologyHeading"></span><span id="workspaceTag" class="mono" style="font-weight:400;color:var(--nk-muted);overflow:hidden;text-overflow:ellipsis;max-width:60%;white-space:nowrap;"></span></div>
+          <div class="kv-list panel-scroll" id="topologyBody"></div>
+        </section>
 
-      <div id="splitLeft2" class="splitter splitter-row" role="separator" aria-orientation="horizontal" tabindex="0"></div>
+        <div id="splitLeft1" class="splitter splitter-row" role="separator" aria-orientation="horizontal" tabindex="0"></div>
 
-      <section class="panel" id="processesPanel">
-        <div class="panel-head"><span id="processesHeading"></span><span id="processesCount" class="mono"></span></div>
-        <div class="panel-scroll" id="processesBody"></div>
-      </section>
+        <section class="panel" id="occupancyPanel">
+          <div class="panel-head"><span id="occupancyHeading"></span></div>
+          <div class="panel-scroll"><div class="metrics-stack" id="occupancyBody"></div></div>
+        </section>
+
+        <div id="splitLeft2" class="splitter splitter-row" role="separator" aria-orientation="horizontal" tabindex="0"></div>
+
+        <section class="panel" id="processesPanel">
+          <div class="panel-head"><span id="processesHeading"></span><span id="processesCount" class="mono"></span></div>
+          <div class="panel-scroll" id="processesBody"></div>
+        </section>
+      </div>
+
+      <div id="colSplitter" class="splitter splitter-col" role="separator" aria-orientation="vertical" tabindex="0"></div>
+
+      <div id="rightCol" class="col col-right">
+        <section class="panel" id="activityPanel">
+          <div class="panel-head">
+            <span id="activityHeading"></span>
+            <div class="filters" id="filterBar"></div>
+          </div>
+          <div class="feed" id="activityFeed"></div>
+        </section>
+        <div id="activityBottomSplitter" class="splitter splitter-row" role="separator" aria-orientation="horizontal" tabindex="0"></div>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <span id="footerStats" class="mono"></span>
+      <span id="footerUpdated" class="mono"></span>
+    </footer>
+  </div>
+
+  <!-- TAB 2: FEDERATED MCP SERVERS & HANDOFF -->
+  <div id="tabMcp" class="tab-view" role="tabpanel">
+    <div class="mgmt-bar">
+      <span id="mcpPathMeta" class="mono" style="font-size:11.5px;color:var(--nk-muted);"></span>
+      <div class="mgmt-actions">
+        <button type="button" id="mcpAddToggleBtn" class="btn-primary"></button>
+        <button type="button" id="mcpRefreshBtn"></button>
+      </div>
     </div>
+    <div id="mcpContent" class="mgmt-scroll"></div>
+  </div>
 
-    <div id="colSplitter" class="splitter splitter-col" role="separator" aria-orientation="vertical" tabindex="0"></div>
-
-    <div id="rightCol" class="col col-right">
-      <section class="panel" id="activityPanel">
-        <div class="panel-head">
-          <span id="activityHeading"></span>
-          <div class="filters" id="filterBar"></div>
-        </div>
-        <div class="feed" id="activityFeed"></div>
-      </section>
-      <div id="activityBottomSplitter" class="splitter splitter-row" role="separator" aria-orientation="horizontal" tabindex="0"></div>
+  <!-- TAB 3: WASI 0.3 TOOLPACKS -->
+  <div id="tabToolboxes" class="tab-view" role="tabpanel">
+    <div class="mgmt-bar">
+      <span id="tbStoreMeta" class="mono" style="font-size:11.5px;color:var(--nk-muted);"></span>
+      <div class="mgmt-actions">
+        <button type="button" id="tbCheckUpdatesBtn"></button>
+        <button type="button" id="tbUpdateAllBtn"></button>
+        <button type="button" id="tbInstallCustomToggleBtn" class="btn-primary"></button>
+        <button type="button" id="tbRefreshBtn"></button>
+      </div>
     </div>
-  </main>
+    <div id="tbContent" class="mgmt-scroll"></div>
+  </div>
 
-  <footer class="footer">
-    <span id="footerStats" class="mono"></span>
-    <span id="footerUpdated" class="mono"></span>
-  </footer>
+  <!-- TAB 4: GLOBAL SETTINGS -->
+  <div id="tabSettings" class="tab-view" role="tabpanel">
+    <div class="mgmt-bar">
+      <span id="settingsPathMeta" class="mono" style="font-size:11.5px;color:var(--nk-muted);"></span>
+      <div class="mgmt-actions">
+        <button type="button" id="settingsSaveBtn" class="btn-primary"></button>
+        <button type="button" id="settingsResetBtn" class="btn-danger"></button>
+        <button type="button" id="settingsRefreshBtn"></button>
+      </div>
+    </div>
+    <div id="settingsContent" class="mgmt-scroll"></div>
+  </div>
 </div>
 
 <script>
@@ -821,6 +1015,7 @@ export function renderMonitorHtml(
 
   const AVAILABLE_LOCALES = Object.keys(CATALOGS);
   let currentLocale = resolveLocale(${defaultLocaleJson}) || resolveLocale(navigator.language) || BASE_LOCALE;
+  let activeTab = 'monitor';
   let selectedSessionId = '__auto__';
   let activeFilter = 'all';
   let paused = false;
@@ -830,6 +1025,24 @@ export function renderMonitorHtml(
   let pollTimer = null;
   let nextRpcId = 1;
   const pendingRpcs = new Map();
+
+  // Management tabs state
+  let mcpState = null;
+  let mcpFormOpen = false;
+  let mcpEditingName = null;
+  let mcpFormTransport = 'stdio';
+  let mcpTestResults = {};
+  let mcpBusy = false;
+
+  let tbState = null;
+  let tbUpdateChecks = {};
+  let tbCustomFormOpen = false;
+  let tbFilterOpenId = null;
+  let tbBusy = false;
+
+  let settingsState = null;
+  let settingsDraft = {};
+  let settingsBusy = false;
 
   function resolveLocale(raw) {
     if (!raw || typeof raw !== 'string') return '';
@@ -889,6 +1102,25 @@ export function renderMonitorHtml(
     return parts[parts.length - 1] || p;
   }
 
+  function showNotice(kind, text) {
+    const bar = document.getElementById('consoleNotice');
+    const txt = document.getElementById('consoleNoticeText');
+    bar.className = 'notice-bar' + (kind ? ' ' + kind : '');
+    txt.textContent = text;
+  }
+
+  function clearNotice() {
+    document.getElementById('consoleNotice').className = 'notice-bar hidden';
+  }
+
+  function extractErrorText(res, fallback) {
+    if (res && Array.isArray(res.content) && res.content[0] && res.content[0].text) {
+      return res.content[0].text;
+    }
+    if (res && res.message) return res.message;
+    return fallback;
+  }
+
   function applyHostContext(ctx) {
     if (!ctx || typeof ctx !== 'object') return;
     if (ctx.theme === 'dark' || ctx.theme === 'light') {
@@ -906,22 +1138,26 @@ export function renderMonitorHtml(
       if (matched && !window.__nkUserPickedLocale) {
         currentLocale = matched;
         syncLocaleSelect();
-        render();
+        renderAll();
       }
     }
   }
 
   function sendRpc(method, params) {
+    if (typeof window.__nkMockRpc === 'function') {
+      return Promise.resolve(window.__nkMockRpc(method, params));
+    }
     return new Promise((resolve, reject) => {
       if (!window.parent || window.parent === window) {
         reject(new Error('No MCP Apps host'));
         return;
       }
       const id = nextRpcId++;
+      const timeoutMs = method === 'tools/call' && params && params.name === 'console_toolbox' ? 120000 : 20000;
       const timer = setTimeout(() => {
         pendingRpcs.delete(id);
         reject(new Error('RPC timeout'));
-      }, 8000);
+      }, timeoutMs);
       pendingRpcs.set(id, { resolve, reject, timer });
       window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
     });
@@ -930,6 +1166,21 @@ export function renderMonitorHtml(
   function sendNotify(method, params) {
     if (!window.parent || window.parent === window) return;
     window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*');
+  }
+
+  async function callConsoleTool(name, args) {
+    return sendRpc('tools/call', { name, arguments: args || {} });
+  }
+
+  function maybeShowReloadNotice(reloadOutcomes, fallbackOkMsg) {
+    const blocked = Array.isArray(reloadOutcomes)
+      ? reloadOutcomes.filter((o) => o.status !== 'reloaded')
+      : [];
+    if (blocked.length > 0) {
+      showNotice('warn', t('common.reloadBusyNotice', { count: blocked.length }));
+    } else if (fallbackOkMsg) {
+      showNotice('ok', fallbackOkMsg);
+    }
   }
 
   function ingestToolPayload(structured) {
@@ -980,7 +1231,7 @@ export function renderMonitorHtml(
   }
 
   async function pollOnce() {
-    if (pollInFlight || paused || document.hidden) return;
+    if (pollInFlight || paused || document.hidden || activeTab !== 'monitor') return;
     pollInFlight = true;
     try {
       const args = selectedSessionId && selectedSessionId !== '__all__' && selectedSessionId !== '__auto__'
@@ -1003,7 +1254,7 @@ export function renderMonitorHtml(
       clearTimeout(pollTimer);
       pollTimer = null;
     }
-    if (paused || document.hidden) return;
+    if (paused || document.hidden || activeTab !== 'monitor') return;
     pollTimer = setTimeout(() => {
       pollTimer = null;
       void pollOnce();
@@ -1013,7 +1264,7 @@ export function renderMonitorHtml(
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
-    } else if (!paused) {
+    } else if (!paused && activeTab === 'monitor') {
       void pollOnce();
     }
   });
@@ -1075,9 +1326,50 @@ export function renderMonitorHtml(
     return { agg, pairs, focused };
   }
 
+  function updateTabChrome() {
+    document.getElementById('tabLabelMonitor').textContent = t('tab.monitor');
+    document.getElementById('tabLabelMcp').textContent = t('tab.mcp');
+    document.getElementById('tabLabelToolboxes').textContent = t('tab.toolboxes');
+    document.getElementById('tabLabelSettings').textContent = t('tab.settings');
+
+    const monCtrl = document.getElementById('monitorToolbarControls');
+    const roBadge = document.getElementById('readOnlyBadge');
+    if (activeTab === 'monitor') {
+      monCtrl.classList.remove('hidden');
+      roBadge.classList.remove('hidden');
+    } else {
+      monCtrl.classList.add('hidden');
+      roBadge.classList.add('hidden');
+    }
+
+    for (const btn of document.querySelectorAll('#consoleTabs .console-tab')) {
+      const id = btn.getAttribute('data-tab');
+      const isAct = id === activeTab;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    }
+    document.getElementById('tabMonitor').classList.toggle('active', activeTab === 'monitor');
+    document.getElementById('tabMcp').classList.toggle('active', activeTab === 'mcp');
+    document.getElementById('tabToolboxes').classList.toggle('active', activeTab === 'toolboxes');
+    document.getElementById('tabSettings').classList.toggle('active', activeTab === 'settings');
+
+    const mcpCountEl = document.getElementById('tabCountMcp');
+    if (mcpState) {
+      const n = (mcpState.configuredServers?.length || 0) + (mcpState.adoptedServers?.length || 0);
+      mcpCountEl.textContent = String(n);
+      mcpCountEl.classList.remove('hidden');
+    }
+    const tbCountEl = document.getElementById('tabCountToolboxes');
+    if (tbState) {
+      const n = (tbState.installed || []).filter((x) => x.enabled).length;
+      tbCountEl.textContent = String(n);
+      tbCountEl.classList.remove('hidden');
+    }
+  }
+
   function render() {
     document.documentElement.lang = currentLocale;
-    document.getElementById('appTitle').textContent = t('app.title');
+    document.getElementById('appTitle').textContent = t('console.title');
     document.getElementById('readOnlyBadge').textContent = t('app.readOnlyBadge');
     document.getElementById('pauseBtn').textContent = paused ? t('controls.resume') : t('controls.pause');
     document.getElementById('refreshBtn').textContent = t('controls.refresh');
@@ -1085,6 +1377,8 @@ export function renderMonitorHtml(
     document.getElementById('sessionTrigger').setAttribute('aria-label', t('controls.sessionSelectorLabel'));
     document.getElementById('localeTrigger').setAttribute('aria-label', t('controls.languageLabel'));
     syncLocaleSelect();
+    updateTabChrome();
+
     document.getElementById('topologyHeading').textContent = t('section.topology');
     document.getElementById('occupancyHeading').textContent = t('section.occupancy');
     document.getElementById('processesHeading').textContent = t('section.processes');
@@ -1244,7 +1538,6 @@ export function renderMonitorHtml(
       : '—';
     const tmpPct = occ && occ.tmp.maxBytes > 0 ? Math.min(100, Math.round((occ.tmp.usedBytes / occ.tmp.maxBytes) * 100)) : 0;
     const tmpBarClass = tmpPct >= 85 ? 'err' : tmpPct >= 60 ? 'warn' : '';
-
     const tmpBytesText = occ
       ? t('occupancy.tmpBytes', { used: fmtBytes(occ.tmp.usedBytes), max: fmtBytes(occ.tmp.maxBytes) })
       : '—';
@@ -1404,7 +1697,559 @@ export function renderMonitorHtml(
       : t('footer.updated', { time: fmtClock(agg.generatedAt), interval: intervalLabel });
   }
 
-  // Event bindings
+  // ===== TAB 2: MCP SERVERS =====
+  function parseKvLines(text) {
+    const out = {};
+    for (const rawLine of String(text || '').split(/\\r?\\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const eq = line.indexOf('=');
+      if (eq > 0) {
+        out[line.slice(0, eq).trim()] = line.slice(eq + 1);
+      }
+    }
+    return out;
+  }
+
+  function formatKvLines(rec) {
+    if (!rec || typeof rec !== 'object') return '';
+    return Object.entries(rec).map(([k, v]) => k + '=' + v).join('\\n');
+  }
+
+  async function loadMcpTab() {
+    mcpBusy = true;
+    renderMcpTab();
+    try {
+      const res = await callConsoleTool('console_mcp', { action: 'status' });
+      if (res && res.structuredContent && res.structuredContent.snapshot) {
+        mcpState = res.structuredContent.snapshot;
+      } else if (res && res.isError) {
+        showNotice('err', t('common.errorPrefix', { message: extractErrorText(res, 'Failed to load MCP servers') }));
+      }
+    } catch (err) {
+      showNotice('err', t('common.errorPrefix', { message: err && err.message ? err.message : String(err) }));
+    } finally {
+      mcpBusy = false;
+      updateTabChrome();
+      renderMcpTab();
+    }
+  }
+
+  function renderMcpStatusBadge(srv) {
+    if (srv.runtimeStatus === 'connected') {
+      return '<span class="badge ok">' + esc(t('mcp.statusConnected', { tools: srv.toolCount || 0 })) + '</span>';
+    }
+    if (srv.runtimeStatus === 'error') {
+      return '<span class="badge err">' + esc(t('mcp.statusError')) + '</span>';
+    }
+    if (srv.runtimeStatus === 'disabled') {
+      return '<span class="badge">' + esc(t('mcp.statusDisabled')) + '</span>';
+    }
+    return '<span class="badge">' + esc(t('mcp.statusIdle')) + '</span>';
+  }
+
+  function renderMcpTab() {
+    document.getElementById('mcpAddToggleBtn').textContent = mcpFormOpen ? t('common.cancel') : t('mcp.addBtn');
+    document.getElementById('mcpRefreshBtn').textContent = t('controls.refresh');
+    document.getElementById('mcpPathMeta').textContent = mcpState ? mcpState.configPath : '';
+
+    const root = document.getElementById('mcpContent');
+    if (!mcpState) {
+      root.innerHTML = '<div class="empty-state"><p>' + esc(t('common.loading')) + '</p></div>';
+      return;
+    }
+
+    const parts = [];
+
+    // Inline Add / Edit Form
+    if (mcpFormOpen) {
+      const editing = mcpEditingName
+        ? (mcpState.configuredServers || []).find((s) => s.name === mcpEditingName)
+        : null;
+      const spec = editing ? editing.spec : null;
+      const transport = mcpFormTransport;
+      parts.push(
+        '<form id="mcpServerForm" class="form-panel">' +
+          '<div style="font-weight:600;font-size:12.5px">' +
+            esc(editing ? t('mcp.formTitleEdit', { name: editing.name }) : t('mcp.formTitleAdd')) +
+          '</div>' +
+          '<div class="form-grid">' +
+            '<div class="field"><label>' + esc(t('mcp.fieldName')) + '</label>' +
+              '<input type="text" name="name" class="mono" required ' + (editing ? 'readonly ' : '') + 'value="' + esc(editing ? editing.name : '') + '" placeholder="my_mcp" /></div>' +
+            '<div class="field"><label>' + esc(t('mcp.fieldTransport')) + '</label>' +
+              '<select name="type" id="mcpTransportSelect">' +
+                '<option value="stdio"' + (transport === 'stdio' ? ' selected' : '') + '>stdio</option>' +
+                '<option value="http"' + (transport === 'http' ? ' selected' : '') + '>http</option>' +
+              '</select></div>' +
+            '<div class="field"><label>' + esc(t('mcp.fieldDescription')) + '</label>' +
+              '<input type="text" name="description" value="' + esc(spec?.description || '') + '" /></div>' +
+            '<div class="field"><label>' + esc(t('mcp.fieldTimeout')) + '</label>' +
+              '<input type="number" name="timeoutSeconds" min="1" max="600" value="' + esc(spec?.timeoutSeconds ?? '') + '" placeholder="180" /></div>' +
+          '</div>' +
+          (transport === 'stdio'
+            ? '<div class="form-grid">' +
+                '<div class="field"><label>' + esc(t('mcp.fieldCommand')) + '</label>' +
+                  '<input type="text" name="command" class="mono" required value="' + esc(spec?.type === 'stdio' ? spec.command : '') + '" placeholder="npx" /></div>' +
+                '<div class="field"><label>' + esc(t('mcp.fieldCwd')) + '</label>' +
+                  '<input type="text" name="cwd" class="mono" value="' + esc(spec?.type === 'stdio' ? (spec.cwd || '') : '') + '" /></div>' +
+                '<div class="field"><label>' + esc(t('mcp.fieldArgs')) + '</label>' +
+                  '<textarea name="args" class="mono" placeholder="-y&#10;@modelcontextprotocol/server-sqlite">' + esc(spec?.type === 'stdio' && spec.args ? spec.args.join('\\n') : '') + '</textarea></div>' +
+                '<div class="field"><label>' + esc(t('mcp.fieldEnv')) + '</label>' +
+                  '<textarea name="env" class="mono" placeholder="API_KEY=value">' + esc(spec?.type === 'stdio' ? formatKvLines(spec.env) : '') + '</textarea></div>' +
+              '</div>'
+            : '<div class="form-grid">' +
+                '<div class="field"><label>' + esc(t('mcp.fieldUrl')) + '</label>' +
+                  '<input type="text" name="url" class="mono" required value="' + esc(spec?.type === 'http' ? spec.url : '') + '" placeholder="https://mcp.example.com/mcp" /></div>' +
+                '<div class="field"><label>' + esc(t('mcp.fieldHeaders')) + '</label>' +
+                  '<textarea name="headers" class="mono" placeholder="Authorization=Bearer ...">' + esc(spec?.type === 'http' ? formatKvLines(spec.headers) : '') + '</textarea></div>' +
+              '</div>') +
+          '<div class="mgmt-actions">' +
+            '<button type="submit" class="btn-primary"' + (mcpBusy ? ' disabled' : '') + '>' + esc(t('common.save')) + '</button>' +
+            '<button type="button" data-mcp-action="cancel-form">' + esc(t('common.cancel')) + '</button>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    // 1. Configured Federated MCP Servers
+    const configured = mcpState.configuredServers || [];
+    parts.push(
+      '<section class="mgmt-card">' +
+        '<div class="mgmt-card-head"><span>' + esc(t('mcp.sectionConfigured')) + '</span><span class="mono">' + configured.length + '</span></div>' +
+        '<div class="mgmt-list">' +
+        (configured.length === 0
+          ? '<div class="empty-state"><p>' + esc(t('mcp.emptyConfigured')) + '</p></div>'
+          : configured.map((srv) => {
+              const testRes = mcpTestResults[srv.name];
+              return '<div class="mgmt-item">' +
+                '<div class="mgmt-item-top">' +
+                  '<div class="mgmt-item-title">' +
+                    '<span class="mono">ptc.' + esc(srv.name) + '.*</span>' +
+                    '<span class="badge mono">' + esc(srv.transport) + '</span>' +
+                    renderMcpStatusBadge(srv) +
+                  '</div>' +
+                  '<div class="mgmt-actions">' +
+                    '<button type="button" data-mcp-action="test" data-name="' + esc(srv.name) + '"' + (mcpBusy ? ' disabled' : '') + '>' + esc(t('common.test')) + '</button>' +
+                    '<button type="button" data-mcp-action="edit" data-name="' + esc(srv.name) + '"' + (mcpBusy ? ' disabled' : '') + '>' + esc(t('common.edit')) + '</button>' +
+                    '<button type="button" data-mcp-action="' + (srv.enabled ? 'disable' : 'enable') + '" data-name="' + esc(srv.name) + '"' + (mcpBusy ? ' disabled' : '') + '>' + esc(t(srv.enabled ? 'common.disable' : 'common.enable')) + '</button>' +
+                    '<button type="button" class="btn-danger" data-mcp-action="remove" data-name="' + esc(srv.name) + '"' + (mcpBusy ? ' disabled' : '') + '>' + esc(t('common.remove')) + '</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="mgmt-item-sub mono">' + esc(srv.target) + '</div>' +
+                (srv.description ? '<div class="mgmt-item-sub">' + esc(srv.description) + '</div>' : '') +
+                (srv.error ? '<div class="mgmt-item-sub" style="color:var(--nk-err)">' + esc(srv.error) + '</div>' : '') +
+                (testRes
+                  ? '<div class="mgmt-item-sub" style="color:' + (testRes.ok ? 'var(--nk-ok)' : 'var(--nk-err)') + '">' +
+                      esc(testRes.ok
+                        ? t('mcp.testOk', { tools: testRes.toolCount, ms: testRes.latencyMs })
+                        : t('mcp.testFail', { error: testRes.error || 'error' })) +
+                    '</div>'
+                  : '') +
+                (srv.tools && srv.tools.length > 0
+                  ? '<div class="pill-row">' + srv.tools.slice(0, 12).map((tl) => '<span class="pill mono">' + esc(tl.name) + '</span>').join('') +
+                    (srv.tools.length > 12 ? '<span class="pill mono">+' + (srv.tools.length - 12) + '</span>' : '') + '</div>'
+                  : '') +
+              '</div>';
+            }).join('')) +
+        '</div>' +
+      '</section>'
+    );
+
+    // 2. Adopted via MCP Handoff
+    const adopted = mcpState.adoptedServers || [];
+    parts.push(
+      '<section class="mgmt-card">' +
+        '<div class="mgmt-card-head"><span>' + esc(t('mcp.sectionAdopted')) + '</span>' +
+          '<div class="mgmt-actions"><span class="mono">' + adopted.length + '</span>' +
+            (adopted.length > 0 ? '<button type="button" class="btn-danger" data-mcp-action="restore"' + (mcpBusy ? ' disabled' : '') + '>' + esc(t('mcp.restoreAllBtn')) + '</button>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="mgmt-list">' +
+        (adopted.length === 0
+          ? '<div class="empty-state"><p>' + esc(t('mcp.emptyAdopted')) + '</p></div>'
+          : adopted.map((srv) => {
+              const testRes = mcpTestResults[srv.name];
+              return '<div class="mgmt-item">' +
+                '<div class="mgmt-item-top">' +
+                  '<div class="mgmt-item-title">' +
+                    '<span class="mono">ptc.' + esc(srv.name) + '.*</span>' +
+                    '<span class="badge mono">' + esc(srv.scope || 'global') + '</span>' +
+                    (srv.disabledInAgy ? '<span class="badge info">' + esc(t('mcp.disabledInAgyBadge')) + '</span>' : '') +
+                    renderMcpStatusBadge(srv) +
+                  '</div>' +
+                  '<div class="mgmt-actions">' +
+                    '<button type="button" data-mcp-action="test" data-name="' + esc(srv.name) + '"' + (mcpBusy ? ' disabled' : '') + '>' + esc(t('common.test')) + '</button>' +
+                    '<button type="button" class="btn-danger" data-mcp-action="release" data-name="' + esc(srv.name) + '"' + (mcpBusy ? ' disabled' : '') + '>' + esc(t('mcp.releaseBtn')) + '</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="mgmt-item-sub mono">' + esc(srv.target) + '</div>' +
+                (testRes
+                  ? '<div class="mgmt-item-sub" style="color:' + (testRes.ok ? 'var(--nk-ok)' : 'var(--nk-err)') + '">' +
+                      esc(testRes.ok
+                        ? t('mcp.testOk', { tools: testRes.toolCount, ms: testRes.latencyMs })
+                        : t('mcp.testFail', { error: testRes.error || 'error' })) +
+                    '</div>'
+                  : '') +
+              '</div>';
+            }).join('')) +
+        '</div>' +
+      '</section>'
+    );
+
+    // 3. Adoptable Antigravity MCP Candidates
+    const candidates = mcpState.adoptableCandidates || [];
+    parts.push(
+      '<section class="mgmt-card">' +
+        '<div class="mgmt-card-head"><span>' + esc(t('mcp.sectionCandidates')) + '</span><span class="mono">' + candidates.length + '</span></div>' +
+        '<div class="mgmt-list">' +
+        (candidates.length === 0
+          ? '<div class="empty-state"><p>' + esc(t('mcp.emptyCandidates')) + '</p></div>'
+          : candidates.map((c) =>
+              '<div class="mgmt-item">' +
+                '<div class="mgmt-item-top">' +
+                  '<div class="mgmt-item-title">' +
+                    '<span class="mono">' + esc(c.serverName) + '</span>' +
+                    '<span class="badge mono">' + esc(c.scope) + '</span>' +
+                    '<span class="badge mono">' + esc(c.transport) + '</span>' +
+                  '</div>' +
+                  '<div class="mgmt-actions">' +
+                    '<button type="button" class="btn-primary" data-mcp-action="adopt-disable" data-name="' + esc(c.serverName) + '" data-ws="' + esc(c.workspaceDir || '') + '" data-src="' + esc(c.sourceConfigPath) + '"' + (mcpBusy ? ' disabled' : '') + '>' + esc(t('mcp.adoptDisableBtn')) + '</button>' +
+                    '<button type="button" data-mcp-action="adopt-keep" data-name="' + esc(c.serverName) + '" data-ws="' + esc(c.workspaceDir || '') + '" data-src="' + esc(c.sourceConfigPath) + '"' + (mcpBusy ? ' disabled' : '') + '>' + esc(t('mcp.adoptKeepBtn')) + '</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="mgmt-item-sub mono">' + esc(c.target) + '</div>' +
+              '</div>'
+            ).join('')) +
+        '</div>' +
+      '</section>'
+    );
+
+    root.innerHTML = parts.join('');
+  }
+
+  // ===== TAB 3: WASI 0.3 TOOLPACKS =====
+  function pickLocalizedMeta(enText, zhText) {
+    if (currentLocale.toLowerCase().startsWith('zh') && zhText) return zhText;
+    return enText || zhText || '';
+  }
+
+  async function loadToolboxesTab() {
+    tbBusy = true;
+    renderToolboxesTab();
+    try {
+      const res = await callConsoleTool('console_toolbox', { action: 'list' });
+      if (res && res.structuredContent && res.structuredContent.list) {
+        tbState = res.structuredContent.list;
+      } else if (res && res.isError) {
+        showNotice('err', t('common.errorPrefix', { message: extractErrorText(res, 'Failed to load ToolPacks') }));
+      }
+    } catch (err) {
+      showNotice('err', t('common.errorPrefix', { message: err && err.message ? err.message : String(err) }));
+    } finally {
+      tbBusy = false;
+      updateTabChrome();
+      renderToolboxesTab();
+    }
+  }
+
+  function renderToolboxesTab() {
+    document.getElementById('tbCheckUpdatesBtn').textContent = tbBusy ? t('tb.checkingUpdates') : t('tb.checkUpdatesBtn');
+    document.getElementById('tbUpdateAllBtn').textContent = t('tb.updateAllBtn');
+    document.getElementById('tbInstallCustomToggleBtn').textContent = tbCustomFormOpen ? t('common.cancel') : t('tb.installCustomBtn');
+    document.getElementById('tbRefreshBtn').textContent = t('controls.refresh');
+    document.getElementById('tbStoreMeta').textContent = tbState ? t('tb.storeLabel', { dir: tbState.toolboxesDir }) : '';
+    document.getElementById('tbCheckUpdatesBtn').disabled = tbBusy || !tbState || (tbState.installed || []).length === 0;
+    document.getElementById('tbUpdateAllBtn').disabled = tbBusy || !tbState || (tbState.installed || []).length === 0;
+
+    const root = document.getElementById('tbContent');
+    if (!tbState) {
+      root.innerHTML = '<div class="empty-state"><p>' + esc(t('common.loading')) + '</p></div>';
+      return;
+    }
+
+    const parts = [];
+
+    if (tbCustomFormOpen) {
+      parts.push(
+        '<form id="tbCustomForm" class="form-panel">' +
+          '<div style="font-weight:600;font-size:12.5px">' + esc(t('tb.customFormTitle')) + '</div>' +
+          '<div class="form-grid">' +
+            '<div class="field"><label>' + esc(t('tb.customSpecifier')) + '</label>' +
+              '<input type="text" name="specifier" class="mono" required placeholder="@acme/toolbox-custom or /path/to/pack" /></div>' +
+            '<div class="field"><label>' + esc(t('tb.customId')) + '</label>' +
+              '<input type="text" name="id" class="mono" placeholder="custom" /></div>' +
+            '<div class="field"><label>' + esc(t('tb.customPreset')) + '</label>' +
+              '<input type="text" name="preset" class="mono" placeholder="all" /></div>' +
+          '</div>' +
+          '<div class="mgmt-actions">' +
+            '<button type="submit" class="btn-primary"' + (tbBusy ? ' disabled' : '') + '>' + esc(t('common.install')) + '</button>' +
+            '<button type="button" data-tb-action="cancel-custom">' + esc(t('common.cancel')) + '</button>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    // 1. Installed ToolPacks
+    const installed = tbState.installed || [];
+    parts.push(
+      '<section class="mgmt-card">' +
+        '<div class="mgmt-card-head"><span>' + esc(t('tb.sectionInstalled')) + '</span><span class="mono">' + installed.length + '</span></div>' +
+        '<div class="mgmt-list">' +
+        (installed.length === 0
+          ? '<div class="empty-state"><p>' + esc(t('tb.emptyInstalled')) + '</p></div>'
+          : installed.map((tb) => {
+              const chk = tbUpdateChecks[tb.id];
+              const titleText = pickLocalizedMeta(tb.title, tb.titleZh) || tb.id;
+              const descText = pickLocalizedMeta(tb.description, tb.descriptionZh);
+              const filterOpen = tbFilterOpenId === tb.id;
+              return '<div class="mgmt-item">' +
+                '<div class="mgmt-item-top">' +
+                  '<div class="mgmt-item-title">' +
+                    '<span>' + esc(titleText) + '</span>' +
+                    '<span class="badge mono">' + esc(tb.id) + '</span>' +
+                    '<span class="badge ' + (tb.enabled ? 'ok' : '') + '">' + esc(t(tb.enabled ? 'common.enabled' : 'common.disabled')) + '</span>' +
+                    (tb.official ? '<span class="badge info">' + esc(t('tb.badgeOfficial')) + '</span>' : '') +
+                    '<span class="badge">' + esc(t(tb.sourceKind === 'local' ? 'tb.badgeLocal' : 'tb.badgeNpm')) + '</span>' +
+                    (tb.healthy
+                      ? '<span class="badge ok mono">' + esc(t('tb.badgeHealthy', { version: tb.version || '?' })) + '</span>'
+                      : '<span class="badge err">' + esc(t('tb.badgeError')) + '</span>') +
+                    (chk && chk.updateAvailable
+                      ? '<span class="badge warn mono">' + esc(t('tb.updateAvailableBadge', { version: chk.latestVersion || '?' })) + '</span>'
+                      : chk && !chk.error && tb.sourceKind === 'npm'
+                        ? '<span class="badge ok">' + esc(t('tb.upToDateBadge')) + '</span>'
+                        : '') +
+                  '</div>' +
+                  '<div class="mgmt-actions">' +
+                    '<button type="button" data-tb-action="update" data-id="' + esc(tb.id) + '"' + (tbBusy ? ' disabled' : '') + '>' +
+                      esc(t(tb.sourceKind === 'local' ? 'common.reload' : 'common.update')) +
+                    '</button>' +
+                    '<button type="button" data-tb-action="toggle-filters" data-id="' + esc(tb.id) + '">' + esc(t('tb.filtersLabel')) + '</button>' +
+                    '<button type="button" data-tb-action="' + (tb.enabled ? 'disable' : 'enable') + '" data-id="' + esc(tb.id) + '"' + (tbBusy ? ' disabled' : '') + '>' +
+                      esc(t(tb.enabled ? 'common.disable' : 'common.enable')) +
+                    '</button>' +
+                    '<button type="button" class="btn-danger" data-tb-action="uninstall" data-id="' + esc(tb.id) + '"' + (tbBusy ? ' disabled' : '') + '>' +
+                      esc(t('common.uninstall')) +
+                    '</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="mgmt-item-sub mono">' + esc(tb.source) + '</div>' +
+                (descText ? '<div class="mgmt-item-sub">' + esc(descText) + '</div>' : '') +
+                (tb.error ? '<div class="mgmt-item-sub" style="color:var(--nk-err)">' + esc(tb.error) + '</div>' : '') +
+                (tb.allCommands && tb.allCommands.length > 0
+                  ? '<div class="pill-row"><span style="font-size:11px;color:var(--nk-muted)">' + esc(t('tb.cliLabel')) + ':</span>' +
+                      tb.allCommands.map((c) => '<span class="pill mono">' + esc(c) + '</span>').join('') + '</div>'
+                  : '') +
+                (tb.witNamespaces && tb.witNamespaces.length > 0
+                  ? '<div class="pill-row"><span style="font-size:11px;color:var(--nk-muted)">' + esc(t('tb.witLabel')) + ':</span>' +
+                      tb.witNamespaces.map((ns) => '<span class="pill wit mono">ptc.' + esc(ns) + '.*</span>').join('') + '</div>'
+                  : '') +
+                (filterOpen
+                  ? '<form class="form-panel tb-filter-form" data-id="' + esc(tb.id) + '" style="margin-top:4px">' +
+                      '<div class="form-grid">' +
+                        '<div class="field"><label>' + esc(t('tb.presetLabel')) + '</label>' +
+                          '<select name="preset">' +
+                            '<option value="">' + esc(t('tb.presetAll')) + '</option>' +
+                            (tb.availablePresets || []).map((p) =>
+                              '<option value="' + esc(p) + '"' + (tb.preset === p ? ' selected' : '') + '>' + esc(p) + '</option>'
+                            ).join('') +
+                          '</select></div>' +
+                        '<div class="field"><label>' + esc(t('tb.commandsFilterLabel')) + '</label>' +
+                          '<input type="text" name="commands" class="mono" value="' + esc((tb.commandsFilter || []).join(', ')) + '" placeholder="pdf, xlsx" /></div>' +
+                        '<div class="field"><label>' + esc(t('tb.includeLabel')) + '</label>' +
+                          '<input type="text" name="include" class="mono" value="' + esc((tb.include || []).join(', ')) + '" /></div>' +
+                        '<div class="field"><label>' + esc(t('tb.excludeLabel')) + '</label>' +
+                          '<input type="text" name="exclude" class="mono" value="' + esc((tb.exclude || []).join(', ')) + '" /></div>' +
+                      '</div>' +
+                      '<div class="mgmt-actions">' +
+                        '<button type="submit" class="btn-primary"' + (tbBusy ? ' disabled' : '') + '>' + esc(t('common.apply')) + '</button>' +
+                        '<button type="button" data-tb-action="toggle-filters" data-id="' + esc(tb.id) + '">' + esc(t('common.cancel')) + '</button>' +
+                      '</div>' +
+                    '</form>'
+                  : '') +
+              '</div>';
+            }).join('')) +
+        '</div>' +
+      '</section>'
+    );
+
+    // 2. Official ToolPack Catalog
+    const catalog = tbState.availableCatalog || [];
+    parts.push(
+      '<section class="mgmt-card">' +
+        '<div class="mgmt-card-head"><span>' + esc(t('tb.sectionCatalog')) + '</span><span class="mono">' + catalog.length + '</span></div>' +
+        '<div class="mgmt-list">' +
+        catalog.map((item) => {
+          const titleText = pickLocalizedMeta(item.title, item.titleZh);
+          const descText = pickLocalizedMeta(item.description, item.descriptionZh);
+          return '<div class="mgmt-item">' +
+            '<div class="mgmt-item-top">' +
+              '<div class="mgmt-item-title">' +
+                '<span>' + esc(titleText) + '</span>' +
+                '<span class="badge mono">' + esc(item.packageName) + '</span>' +
+                (item.installed ? '<span class="badge ok">' + esc(t('tb.installedBadge')) + '</span>' : '') +
+              '</div>' +
+              '<div class="mgmt-actions">' +
+                '<button type="button" class="btn-primary" data-tb-action="install-official" data-spec="' + esc(item.id) + '"' + (tbBusy || item.installed ? ' disabled' : '') + '>' +
+                  esc(t(item.installed ? 'tb.installedBadge' : 'common.install')) +
+                '</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="mgmt-item-sub">' + esc(descText) + '</div>' +
+            '<div class="mgmt-item-sub mono">' + esc(t('tb.presetsAvail', { presets: (item.presets || []).join(', ') })) + '</div>' +
+          '</div>';
+        }).join('') +
+        '</div>' +
+      '</section>'
+    );
+
+    root.innerHTML = parts.join('');
+  }
+
+  // ===== TAB 4: GLOBAL SETTINGS (5 GROUPS) =====
+  async function loadSettingsTab() {
+    settingsBusy = true;
+    renderSettingsTab();
+    try {
+      const res = await callConsoleTool('console_config', { action: 'list' });
+      if (res && res.structuredContent && res.structuredContent.config) {
+        settingsState = res.structuredContent.config;
+        settingsDraft = {};
+        for (const e of settingsState.entries || []) {
+          settingsDraft[e.key] = Array.isArray(e.value) ? [...e.value] : e.value;
+        }
+      } else if (res && res.isError) {
+        showNotice('err', t('common.errorPrefix', { message: extractErrorText(res, 'Failed to load settings') }));
+      }
+    } catch (err) {
+      showNotice('err', t('common.errorPrefix', { message: err && err.message ? err.message : String(err) }));
+    } finally {
+      settingsBusy = false;
+      renderSettingsTab();
+    }
+  }
+
+  function renderSettingControl(entry) {
+    const val = settingsDraft[entry.key] !== undefined ? settingsDraft[entry.key] : entry.value;
+    if (entry.type === 'boolean') {
+      const checked = val === true;
+      return '<label class="toggle-wrap">' +
+        '<input type="checkbox" data-setting-key="' + esc(entry.key) + '"' + (checked ? ' checked' : '') + ' />' +
+        '<span>' + esc(t(checked ? 'common.enabled' : 'common.disabled')) + '</span>' +
+      '</label>';
+    }
+    if (entry.type === 'enum') {
+      const opts = entry.key === 'os.distro' ? ['', ...(entry.enumValues || [])] : (entry.enumValues || []);
+      return '<select data-setting-key="' + esc(entry.key) + '">' +
+        opts.map((opt) => {
+          const label = opt === ''
+            ? t('common.none')
+            : entry.key === 'ui.locale' && opt === 'auto'
+              ? t('settings.localeAuto')
+              : entry.key === 'ui.locale' && CATALOGS[opt] && CATALOGS[opt]._localeName
+                ? CATALOGS[opt]._localeName + ' (' + opt + ')'
+                : opt;
+          return '<option value="' + esc(opt) + '"' + (String(val ?? '') === opt ? ' selected' : '') + '>' + esc(label) + '</option>';
+        }).join('') +
+      '</select>';
+    }
+    if (entry.type === 'integer') {
+      return '<input type="number" class="mono" data-setting-key="' + esc(entry.key) + '" value="' + esc(val ?? '') + '"' +
+        (entry.min !== undefined ? ' min="' + entry.min + '"' : '') +
+        (entry.max !== undefined ? ' max="' + entry.max + '"' : '') + ' />';
+    }
+    if (entry.type === 'string[]') {
+      const text = Array.isArray(val) ? val.join('\\n') : String(val ?? '');
+      return '<textarea class="mono" data-setting-key="' + esc(entry.key) + '" placeholder="' + esc(t('settings.arrayHint')) + '">' + esc(text) + '</textarea>';
+    }
+    return '<input type="text" class="mono" data-setting-key="' + esc(entry.key) + '" value="' + esc(val ?? '') + '" />';
+  }
+
+  function renderSettingsTab() {
+    document.getElementById('settingsSaveBtn').textContent = t('settings.saveBtn');
+    document.getElementById('settingsResetBtn').textContent = t('settings.resetBtn');
+    document.getElementById('settingsRefreshBtn').textContent = t('controls.refresh');
+    document.getElementById('settingsSaveBtn').disabled = settingsBusy || !settingsState;
+    document.getElementById('settingsResetBtn').disabled = settingsBusy || !settingsState;
+    document.getElementById('settingsPathMeta').textContent = settingsState ? settingsState.configPath : '';
+
+    const root = document.getElementById('settingsContent');
+    if (!settingsState) {
+      root.innerHTML = '<div class="empty-state"><p>' + esc(t('common.loading')) + '</p></div>';
+      return;
+    }
+
+    const groups = [
+      ['execution', 'settings.groupExecution'],
+      ['network', 'settings.groupNetwork'],
+      ['os', 'settings.groupOs'],
+      ['security', 'settings.groupSecurity'],
+      ['ui', 'settings.groupUi'],
+    ];
+
+    root.innerHTML = groups.map(([groupId, headingKey]) => {
+      const items = (settingsState.entries || []).filter((e) => e.group === groupId);
+      return '<section class="mgmt-card">' +
+        '<div class="mgmt-card-head"><span>' + esc(t(headingKey)) + '</span><span class="mono">' + items.length + '</span></div>' +
+        '<div>' +
+        items.map((entry) => {
+          const labelKey = 'settings.key.' + entry.key;
+          const localizedLabel = t(labelKey);
+          const displayLabel = localizedLabel !== labelKey ? localizedLabel : entry.key;
+          const descKey = 'settings.desc.' + entry.key;
+          const localizedDesc = t(descKey);
+          const displayDesc = localizedDesc !== descKey ? localizedDesc : entry.description;
+          return '<div class="setting-row">' +
+            '<div class="setting-meta">' +
+              '<div class="setting-label">' +
+                '<span>' + esc(displayLabel) + '</span>' +
+                '<span class="mono" style="font-size:11px;color:var(--nk-muted)">' + esc(entry.key) + '</span>' +
+                (entry.isOverridden ? '<span class="badge info">' + esc(t('settings.overrideBadge')) + '</span>' : '') +
+              '</div>' +
+              '<div class="setting-desc">' + esc(displayDesc) + '</div>' +
+              (entry.key === 'ptc.allow_overlay_commit'
+                ? '<div class="setting-warn">' + esc(t('settings.commitWarning')) + '</div>'
+                : '') +
+            '</div>' +
+            '<div class="setting-control">' + renderSettingControl(entry) + '</div>' +
+          '</div>';
+        }).join('') +
+        '</div>' +
+      '</section>';
+    }).join('');
+  }
+
+  function renderAll() {
+    render();
+    if (activeTab === 'mcp') renderMcpTab();
+    else if (activeTab === 'toolboxes') renderToolboxesTab();
+    else if (activeTab === 'settings') renderSettingsTab();
+  }
+
+  function switchTab(nextTab) {
+    if (!['monitor', 'mcp', 'toolboxes', 'settings'].includes(nextTab)) return;
+    activeTab = nextTab;
+    clearNotice();
+    updateTabChrome();
+    if (activeTab === 'monitor') {
+      render();
+      if (!paused) void pollOnce();
+    } else {
+      if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+      if (activeTab === 'mcp') void loadMcpTab();
+      else if (activeTab === 'toolboxes') void loadToolboxesTab();
+      else if (activeTab === 'settings') void loadSettingsTab();
+    }
+  }
+
+  // ===== EVENT BINDINGS =====
+  document.getElementById('consoleNoticeDismiss').addEventListener('click', clearNotice);
+
+  document.getElementById('consoleTabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-tab]');
+    if (!btn) return;
+    switchTab(btn.getAttribute('data-tab'));
+  });
+
   function wireDropdown(dropdownId, triggerId, menuId, onSelect) {
     const dd = document.getElementById(dropdownId);
     const trig = document.getElementById(triggerId);
@@ -1456,8 +2301,11 @@ export function renderMonitorHtml(
   wireDropdown('localeDropdown', 'localeTrigger', 'localeMenu', (val) => {
     window.__nkUserPickedLocale = true;
     currentLocale = val;
+    if (settingsDraft) settingsDraft['ui.locale'] = val;
     syncLocaleSelect();
-    render();
+    renderAll();
+    // Persist display language selection silently when connected to MCP host
+    void callConsoleTool('console_config', { action: 'set', key: 'ui.locale', value: val }).catch(() => {});
   });
 
   document.getElementById('pauseBtn').addEventListener('click', () => {
@@ -1493,7 +2341,397 @@ export function renderMonitorHtml(
     render();
   });
 
-  // Draggable split-pane layout controller (left/right width + top/bottom section heights)
+  // MCP Tab Events
+  document.getElementById('mcpAddToggleBtn').addEventListener('click', () => {
+    mcpFormOpen = !mcpFormOpen;
+    mcpEditingName = null;
+    mcpFormTransport = 'stdio';
+    renderMcpTab();
+  });
+  document.getElementById('mcpRefreshBtn').addEventListener('click', () => void loadMcpTab());
+
+  document.getElementById('mcpContent').addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'mcpTransportSelect') {
+      mcpFormTransport = e.target.value === 'http' ? 'http' : 'stdio';
+      renderMcpTab();
+    }
+  });
+
+  document.getElementById('mcpContent').addEventListener('submit', async (e) => {
+    const form = e.target.closest('#mcpServerForm');
+    if (!form) return;
+    e.preventDefault();
+    const fd = new FormData(form);
+    const type = fd.get('type') === 'http' ? 'http' : 'stdio';
+    const rawTimeout = String(fd.get('timeoutSeconds') || '').trim();
+    const argsRaw = String(fd.get('args') || '').trim();
+    const argsList = argsRaw
+      ? (argsRaw.includes('\\n') ? argsRaw.split(/\\r?\\n/) : argsRaw.split(/\\s+/)).map((s) => s.trim()).filter(Boolean)
+      : [];
+
+    mcpBusy = true;
+    renderMcpTab();
+    try {
+      const payload = {
+        action: 'add',
+        name: String(fd.get('name') || '').trim(),
+        type,
+        description: String(fd.get('description') || '').trim() || undefined,
+        ...(rawTimeout ? { timeoutSeconds: Number(rawTimeout) } : {}),
+        ...(type === 'stdio'
+          ? {
+              command: String(fd.get('command') || '').trim(),
+              args: argsList,
+              cwd: String(fd.get('cwd') || '').trim() || undefined,
+              env: parseKvLines(fd.get('env')),
+            }
+          : {
+              url: String(fd.get('url') || '').trim(),
+              headers: parseKvLines(fd.get('headers')),
+            }),
+      };
+      const res = await callConsoleTool('console_mcp', payload);
+      if (res && res.isError) {
+        showNotice('err', t('common.errorPrefix', { message: extractErrorText(res, 'Save failed') }));
+      } else {
+        mcpState = res.structuredContent?.snapshot || mcpState;
+        mcpFormOpen = false;
+        mcpEditingName = null;
+        showNotice('ok', t('common.savedNotice', { path: mcpState?.configPath || 'config.toml' }));
+      }
+    } catch (err) {
+      showNotice('err', t('common.errorPrefix', { message: err && err.message ? err.message : String(err) }));
+    } finally {
+      mcpBusy = false;
+      updateTabChrome();
+      renderMcpTab();
+    }
+  });
+
+  document.getElementById('mcpContent').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-mcp-action]');
+    if (!btn) return;
+    const action = btn.getAttribute('data-mcp-action');
+    const name = btn.getAttribute('data-name') || '';
+
+    if (action === 'cancel-form') {
+      mcpFormOpen = false;
+      mcpEditingName = null;
+      renderMcpTab();
+      return;
+    }
+    if (action === 'edit') {
+      const existing = (mcpState?.configuredServers || []).find((s) => s.name === name);
+      if (!existing) return;
+      mcpEditingName = name;
+      mcpFormTransport = existing.transport;
+      mcpFormOpen = true;
+      renderMcpTab();
+      return;
+    }
+
+    mcpBusy = true;
+    renderMcpTab();
+    try {
+      let res;
+      if (action === 'test') {
+        res = await callConsoleTool('console_mcp', { action: 'test', name });
+        const tr = res?.structuredContent?.testResult;
+        if (tr) mcpTestResults[name] = tr;
+      } else if (action === 'enable' || action === 'disable' || action === 'remove' || action === 'release') {
+        res = await callConsoleTool('console_mcp', { action, name });
+        if (!res?.isError && res?.structuredContent?.snapshot) {
+          mcpState = res.structuredContent.snapshot;
+          showNotice('ok', extractErrorText(res, 'Updated'));
+        }
+      } else if (action === 'restore') {
+        res = await callConsoleTool('console_mcp', { action: 'restore' });
+        if (!res?.isError && res?.structuredContent?.snapshot) {
+          mcpState = res.structuredContent.snapshot;
+          showNotice('ok', extractErrorText(res, 'Restored'));
+        }
+      } else if (action === 'adopt-disable' || action === 'adopt-keep') {
+        res = await callConsoleTool('console_mcp', {
+          action: 'adopt',
+          name,
+          disableInAgy: action === 'adopt-disable',
+          workspaceDir: btn.getAttribute('data-ws') || undefined,
+          sourceConfigPath: btn.getAttribute('data-src') || undefined,
+        });
+        if (!res?.isError && res?.structuredContent?.snapshot) {
+          mcpState = res.structuredContent.snapshot;
+          showNotice('ok', extractErrorText(res, 'Adopted'));
+        }
+      }
+      if (res && res.isError && action !== 'test') {
+        showNotice('err', t('common.errorPrefix', { message: extractErrorText(res, 'Action failed') }));
+      }
+    } catch (err) {
+      showNotice('err', t('common.errorPrefix', { message: err && err.message ? err.message : String(err) }));
+    } finally {
+      mcpBusy = false;
+      updateTabChrome();
+      renderMcpTab();
+    }
+  });
+
+  // ToolPacks Tab Events
+  document.getElementById('tbInstallCustomToggleBtn').addEventListener('click', () => {
+    tbCustomFormOpen = !tbCustomFormOpen;
+    renderToolboxesTab();
+  });
+  document.getElementById('tbRefreshBtn').addEventListener('click', () => void loadToolboxesTab());
+  document.getElementById('tbCheckUpdatesBtn').addEventListener('click', async () => {
+    tbBusy = true;
+    renderToolboxesTab();
+    try {
+      const res = await callConsoleTool('console_toolbox', { action: 'check_updates' });
+      const checks = res?.structuredContent?.checks || [];
+      tbUpdateChecks = {};
+      let updates = 0;
+      for (const c of checks) {
+        tbUpdateChecks[c.id] = c;
+        if (c.updateAvailable) updates++;
+      }
+      showNotice(updates > 0 ? 'warn' : 'ok', t('tb.checkComplete', { count: checks.length, updates }));
+    } catch (err) {
+      showNotice('err', t('common.errorPrefix', { message: err && err.message ? err.message : String(err) }));
+    } finally {
+      tbBusy = false;
+      renderToolboxesTab();
+    }
+  });
+  document.getElementById('tbUpdateAllBtn').addEventListener('click', async () => {
+    tbBusy = true;
+    renderToolboxesTab();
+    try {
+      const res = await callConsoleTool('console_toolbox', { action: 'update', all: true });
+      if (res?.structuredContent?.list) tbState = res.structuredContent.list;
+      tbUpdateChecks = {};
+      if (res?.isError) {
+        showNotice('err', extractErrorText(res, 'Update failed'));
+      } else {
+        maybeShowReloadNotice(res?.structuredContent?.reloadOutcomes, extractErrorText(res, 'Updated'));
+      }
+    } catch (err) {
+      showNotice('err', t('common.errorPrefix', { message: err && err.message ? err.message : String(err) }));
+    } finally {
+      tbBusy = false;
+      updateTabChrome();
+      renderToolboxesTab();
+    }
+  });
+
+  document.getElementById('tbContent').addEventListener('submit', async (e) => {
+    const customForm = e.target.closest('#tbCustomForm');
+    if (customForm) {
+      e.preventDefault();
+      const fd = new FormData(customForm);
+      tbBusy = true;
+      renderToolboxesTab();
+      try {
+        const res = await callConsoleTool('console_toolbox', {
+          action: 'install',
+          specifier: String(fd.get('specifier') || '').trim(),
+          id: String(fd.get('id') || '').trim() || undefined,
+          preset: String(fd.get('preset') || '').trim() || undefined,
+        });
+        if (res?.isError) {
+          showNotice('err', extractErrorText(res, 'Install failed'));
+        } else {
+          if (res?.structuredContent?.list) tbState = res.structuredContent.list;
+          tbCustomFormOpen = false;
+          maybeShowReloadNotice(res?.structuredContent?.reloadOutcomes, extractErrorText(res, 'Installed'));
+        }
+      } catch (err) {
+        showNotice('err', t('common.errorPrefix', { message: err && err.message ? err.message : String(err) }));
+      } finally {
+        tbBusy = false;
+        updateTabChrome();
+        renderToolboxesTab();
+      }
+      return;
+    }
+
+    const filterForm = e.target.closest('.tb-filter-form');
+    if (filterForm) {
+      e.preventDefault();
+      const id = filterForm.getAttribute('data-id');
+      const fd = new FormData(filterForm);
+      tbBusy = true;
+      renderToolboxesTab();
+      try {
+        const res = await callConsoleTool('console_toolbox', {
+          action: 'config',
+          id,
+          preset: String(fd.get('preset') || '').trim() || null,
+          commands: String(fd.get('commands') || '').trim() || null,
+          include: String(fd.get('include') || '').trim() || null,
+          exclude: String(fd.get('exclude') || '').trim() || null,
+        });
+        if (res?.isError) {
+          showNotice('err', extractErrorText(res, 'Config failed'));
+        } else {
+          if (res?.structuredContent?.list) tbState = res.structuredContent.list;
+          tbFilterOpenId = null;
+          maybeShowReloadNotice(res?.structuredContent?.reloadOutcomes, extractErrorText(res, 'Saved'));
+        }
+      } catch (err) {
+        showNotice('err', t('common.errorPrefix', { message: err && err.message ? err.message : String(err) }));
+      } finally {
+        tbBusy = false;
+        updateTabChrome();
+        renderToolboxesTab();
+      }
+    }
+  });
+
+  document.getElementById('tbContent').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-tb-action]');
+    if (!btn) return;
+    const action = btn.getAttribute('data-tb-action');
+    const id = btn.getAttribute('data-id') || '';
+
+    if (action === 'cancel-custom') {
+      tbCustomFormOpen = false;
+      renderToolboxesTab();
+      return;
+    }
+    if (action === 'toggle-filters') {
+      tbFilterOpenId = tbFilterOpenId === id ? null : id;
+      renderToolboxesTab();
+      return;
+    }
+
+    tbBusy = true;
+    renderToolboxesTab();
+    try {
+      let res;
+      if (action === 'install-official') {
+        res = await callConsoleTool('console_toolbox', {
+          action: 'install',
+          specifier: btn.getAttribute('data-spec') || '',
+        });
+      } else if (action === 'update') {
+        res = await callConsoleTool('console_toolbox', { action: 'update', id });
+        delete tbUpdateChecks[id];
+      } else if (action === 'enable' || action === 'disable' || action === 'uninstall') {
+        res = await callConsoleTool('console_toolbox', { action, id });
+      }
+      if (res?.structuredContent?.list) tbState = res.structuredContent.list;
+      if (res?.isError) {
+        showNotice('err', extractErrorText(res, 'Action failed'));
+      } else if (res) {
+        maybeShowReloadNotice(res?.structuredContent?.reloadOutcomes, extractErrorText(res, 'Updated'));
+      }
+    } catch (err) {
+      showNotice('err', t('common.errorPrefix', { message: err && err.message ? err.message : String(err) }));
+    } finally {
+      tbBusy = false;
+      updateTabChrome();
+      renderToolboxesTab();
+    }
+  });
+
+  // Settings Tab Events
+  document.getElementById('settingsRefreshBtn').addEventListener('click', () => void loadSettingsTab());
+  document.getElementById('settingsContent').addEventListener('change', (e) => {
+    const el = e.target.closest('[data-setting-key]');
+    if (!el || !settingsState) return;
+    const key = el.getAttribute('data-setting-key');
+    const spec = (settingsState.entries || []).find((x) => x.key === key);
+    if (!spec) return;
+    if (spec.type === 'boolean') {
+      settingsDraft[key] = Boolean(el.checked);
+      renderSettingsTab();
+    } else if (spec.type === 'integer') {
+      settingsDraft[key] = el.value === '' ? null : Number(el.value);
+    } else if (spec.type === 'string[]') {
+      settingsDraft[key] = String(el.value || '')
+        .split(/[\\r\\n,]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    } else {
+      settingsDraft[key] = el.value;
+    }
+  });
+
+  document.getElementById('settingsSaveBtn').addEventListener('click', async () => {
+    if (!settingsState) return;
+    // Capture latest text/textarea values in case user clicked Save before blur
+    for (const el of document.querySelectorAll('#settingsContent [data-setting-key]')) {
+      const key = el.getAttribute('data-setting-key');
+      const spec = (settingsState.entries || []).find((x) => x.key === key);
+      if (!spec) continue;
+      if (spec.type === 'boolean') settingsDraft[key] = Boolean(el.checked);
+      else if (spec.type === 'integer') settingsDraft[key] = el.value === '' ? null : Number(el.value);
+      else if (spec.type === 'string[]') {
+        settingsDraft[key] = String(el.value || '')
+          .split(/[\\r\\n,]/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+      } else settingsDraft[key] = el.value;
+    }
+
+    settingsBusy = true;
+    renderSettingsTab();
+    try {
+      const res = await callConsoleTool('console_config', { action: 'patch', patch: settingsDraft });
+      if (res?.isError) {
+        showNotice('err', t('common.errorPrefix', { message: extractErrorText(res, 'Save failed') }));
+      } else {
+        if (res?.structuredContent?.config) {
+          settingsState = res.structuredContent.config;
+          const nextLocale = settingsState.values && settingsState.values['ui.locale'];
+          if (nextLocale && nextLocale !== 'auto') {
+            const matched = resolveLocale(nextLocale);
+            if (matched) {
+              window.__nkUserPickedLocale = true;
+              currentLocale = matched;
+              syncLocaleSelect();
+            }
+          }
+        }
+        maybeShowReloadNotice(
+          res?.structuredContent?.reloadOutcomes,
+          t('common.savedNotice', { path: settingsState?.configPath || 'config.toml' }),
+        );
+      }
+    } catch (err) {
+      showNotice('err', t('common.errorPrefix', { message: err && err.message ? err.message : String(err) }));
+    } finally {
+      settingsBusy = false;
+      renderAll();
+    }
+  });
+
+  document.getElementById('settingsResetBtn').addEventListener('click', async () => {
+    settingsBusy = true;
+    renderSettingsTab();
+    try {
+      const res = await callConsoleTool('console_config', { action: 'reset' });
+      if (res?.isError) {
+        showNotice('err', t('common.errorPrefix', { message: extractErrorText(res, 'Reset failed') }));
+      } else if (res?.structuredContent?.config) {
+        settingsState = res.structuredContent.config;
+        settingsDraft = {};
+        for (const e of settingsState.entries || []) {
+          settingsDraft[e.key] = Array.isArray(e.value) ? [...e.value] : e.value;
+        }
+        maybeShowReloadNotice(
+          res?.structuredContent?.reloadOutcomes,
+          t('common.savedNotice', { path: settingsState.configPath }),
+        );
+      }
+    } catch (err) {
+      showNotice('err', t('common.errorPrefix', { message: err && err.message ? err.message : String(err) }));
+    } finally {
+      settingsBusy = false;
+      renderAll();
+    }
+  });
+
+  // Draggable split-pane layout controller (Monitor tab — preserved unchanged)
   (function initResizableLayout() {
     const WIDE_BREAKPOINT = 780;
     const MIN_LEFT_W = 240;
@@ -1710,7 +2948,7 @@ export function renderMonitorHtml(
   // Smooth elapsed-time ticker while any call is in-flight
   setInterval(() => {
     const agg = latestData && (latestData.telemetry || latestData);
-    if (agg && agg.activeCallsCount > 0 && !document.hidden) {
+    if (activeTab === 'monitor' && agg && agg.activeCallsCount > 0 && !document.hidden) {
       render();
     }
   }, 250);
@@ -1720,7 +2958,7 @@ export function renderMonitorHtml(
 
   // MCP Apps handshake
   sendRpc('ui/initialize', {
-    appInfo: { name: 'nanoneko-sandbox-monitor', version: SERVER_VERSION },
+    appInfo: { name: 'nanoneko-sandbox-console', version: SERVER_VERSION },
     appCapabilities: {},
     protocolVersion: '2026-01-26',
   })

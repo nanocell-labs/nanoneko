@@ -28,9 +28,10 @@ For canonical terminology, see [`GLOSSARY.md`](../GLOSSARY.md). For major archit
 +-------------------------------------------------------------------+
 |                nanoneko MCP Server (Node.js / TS)                 |
 | Eager: ptc, exec | Lazy: ptc_discover, snapshot, mount, session,  |
-|                          monitor (+ capability-gated monitor_poll)|
+|                          monitor (+ UI-gated app-only console_*)  |
 |  - SessionManager (keyed by rootConversationId)                   |
 |  - SandboxTelemetryCollector -> per-PID Telemetry Snapshots       |
+|  - Shared Management Services (config / toolbox / mcp)            |
 |  - MountLayout + PathMapper + buildMirroredPolicy (Single-Overlay)|
 |  - AccessGrantStore (MCP Elicitation + Hard-Deny)                 |
 |  - NetworkPolicyManager (allow / ask / bypass / deny)             |
@@ -99,7 +100,7 @@ Instead of wrapping `HarnessCell` (which disables **OS Sandbox** via `os: false`
   - **QuickJS-NG + Oxc**: In-process TypeScript/JavaScript execution (~0.6 ms) with `ptc.*`, VFS stdlib, and policy-guarded `fetch`/`axios`.
   - **Monty**: In-process Python 3 micro-VM (~0.1 ms) with `ptc.*`, VFS stdlib, and policy-guarded `requests`/`urllib3`/`urllib`.
   - **Brush Bash 5 + WASI 0.3 Toolbox**: Pure-Rust WASI 0.3 CLI toolchain (`coreutils`, `rg`, `sed`, `awk`, `jq`, `find`, `tar`, `curl`, `wget`, `xh`, read-only `git`, and in-process `node`/`python3` bridges) running on Wasmtime with Cranelift AOT caching.
-  - **Optional WASI Toolboxes**: `@nanocell/toolbox-office` (PDF/XLSX/DOCX/PPTX) and `@nanocell/toolbox-typst` are optional dependencies loaded only when installed and enabled in configuration.
+  - **Optional WASI ToolPacks**: `@nanocell/toolbox-office` (PDF/XLSX/DOCX/PPTX/diagrams/images), `@nanocell/toolbox-typst`, third-party npm packages, or local `nanocell-toolbox.toml` directories installed in `~/.config/nanoneko/toolboxes/` (outside `${PLUGIN_ROOT}`) and loaded on demand with both CLI commands and typed WASI 0.3 WIT **PTC Tools**.
 - **OS Sandbox** (lazy-booted only on explicit `runtime: 'os'` or automatic escalation, default `backend: 'auto'`):
   - On macOS/Linux, `'auto'` selects `NativeOsSandboxRuntime` (`sandbox-exec` / `bwrap`, ~10 ms).
   - On Windows (where `NativeOsSandboxRuntime` has no driver) or when configured as `backend: 'wasm-os'`, `nanoneko` lazily boots pure-Rust `crates/nanocell-os` (`NativeRustOsSandbox` via `@nanocell/native`, running `@nanocell/unkernel` on Wasmtime 52 with Cranelift JIT, 9P2000.L over `SharedVfs`/`PolicyVfs`, and SLiRP `NetworkPolicy`) across Node.js 22.18+ with zero JSPI requirement.
@@ -121,16 +122,16 @@ Antigravity automatically namespaces plugin servers as `<plugin-name>_<server-ke
 
 ### Eager Tools (`eager: true` + `_meta["antigravity/alwaysLoad"]: true`)
 
-1. **`ptc`**: Executes TypeScript/JavaScript (QuickJS) or Python (Monty) PTC programs inside the active **Session** with access to `ptc.*` (sandbox presets + **Federated MCP Servers**), VFS `fs`, and policy-guarded HTTP. Supports `language: 'ts' | 'js' | 'py'`, optional `cwd`, `timeoutMs`, `atomic`, `sessionId`, `workspace`, and `requestNetworkDomains`.
+1. **`ptc`**: Dual-purpose TypeScript/JavaScript (QuickJS-NG + Oxc) and Python 3 (Monty) PTC runtime inside the active **Session** — suited for both standalone local multi-file batch inspection/refactoring & structured data parsing and programmatic orchestration of `ptc.*` tools: policy-enforced local `ptc.preset.{exec,grep,glob,diff,requestMount}` (plus opt-in `commit`/`discard` only when `[ptc] allow_overlay_commit = true`), enabled WASI **ToolPack** WIT interfaces, and **Federated MCP Servers**. Supports `language: 'ts' | 'js' | 'py'`, optional `cwd`, `timeoutMs`, `atomic`, `sessionId`, `workspace`, and `requestNetworkDomains`.
 2. **`exec`**: Executes Bash 5 / WASI 0.3 shell pipelines (or explicit **OS Sandbox** commands) inside the active **Session**. Supports `runtime: 'auto' | 'bash' | 'os'`, `cwd`, `stdin`, `env`, `timeoutMs`, `atomic`, `rollbackOnNonZeroExit`, `requestNetworkDomains`, `sessionId`, and `workspace`.
 
 ### Lazy Tools (Loaded On Demand via `call_mcp_tool`)
 
-3. **`ptc_discover`**: Progressive discovery over registered `ptc.*` namespaces without running guest code — actions: `all`, `list(namespace)`, `search(query, limit?, namespace?)`, and `stubs(namespace, language)`.
+3. **`ptc_discover`**: Progressive discovery over registered `ptc.*` namespaces without running guest code — actions: `all`, `list(namespace)`, `search(query, limit?, namespace?)` (backed by Nanocell's native Rust BM25 search engine), and `stubs(namespace, language)`.
 4. **`snapshot`**: Manages **Composite Snapshots** and **Overlay** state — actions: `create`, `list`, `diff`, `rollback`, `commit`, `discard`.
 5. **`mount`**: Manages **Host Mounts** and **Mount Grants** — actions: `list`, `request` (triggers MCP Elicitation for paths outside the **Workspace**), `unmount`.
 6. **`session`**: Inspects and configures **Session** state — actions: `info`, `reset`, `set_sync_mode` (`auto-commit` | `staged-cow`), `set_network_mode` (`allow` | `ask` | `bypass` | `deny`), `set_os_backend` (`auto` | `native` | `wasm-os` | `off`), and `handoff_status`.
-7. **`monitor`**: Read-only **Sandbox Monitor** entrypoint accepting `{}` — returns a plain-text status summary plus structured cross-process telemetry, and declares `ui://nanoneko/monitor.html` (`aux_pane` with `tabKey: "resourceUri"` and `global` entrypoints) for Antigravity App **MCP Apps**. When the client advertises `capabilities.extensions["io.modelcontextprotocol/ui"]` during `initialize`, the server also exposes an internal `visibility: ["app"]` `monitor_poll` tool for adaptive iframe polling while keeping non-UI CLI tool catalogs free of extra polling declarations (see [ADR-0004](./adr/0004-official-surface-sandbox-observability.md)).
+7. **`monitor`**: **Sandbox Console** / **Sandbox Monitor** entrypoint accepting `{}` — returns a plain-text status summary plus structured cross-process telemetry, and declares `ui://nanoneko/monitor.html` (`aux_pane` with `tabKey: "resourceUri"` and `global` entrypoints, titled `Sandbox Console`, default-deny `csp: {}`) for Antigravity App **MCP Apps**. The single App view hosts four tabs (`Monitor` [preserving the unmodified read-only **Sandbox Monitor** view], `MCP Servers`, `ToolPacks`, and `Settings`). Four internal app-only tools (`monitor_poll`, `console_config`, `console_mcp`, `console_toolbox`) are doubly gated by `_meta.ui.visibility: ["app"]` AND server-side `io.modelcontextprotocol/ui` capability checks (hidden from `tools/list` and hard-rejected on `tools/call` for non-UI CLI clients and LLM agents; see [ADR-0004](./adr/0004-official-surface-sandbox-observability.md) and [ADR-0006](./adr/0006-sandbox-console-and-unified-extension-management.md)).
 
 Every tool returns readable plain-text `content` alongside typed `structuredContent` so CLI and App receive complete information without requiring custom UI frames.
 
@@ -140,7 +141,7 @@ Every tool returns readable plain-text `content` alongside typed `structuredCont
 
 Because a global plugin's `stdio` MCP server starts with `cwd = <plugin-root>`, `nanoneko` binds active workspaces via two cooperative channels:
 
-1. **`SessionStart` hook (`hooks.json`)**: Captures `rootConversationId` (falling back to `conversationId`), `workspacePaths`, and `cwd` from Antigravity's stdin payload, writes a session record under `${PLUGIN_DATA}/sessions/<id>.json`, and injects a single concise `systemMessage` advertising the bound `sessionId` and mounted workspace paths. Using `rootConversationId` allows a conversation and its subagents to share one **Session**.
+1. **`SessionStart` hook (`hooks.json`)**: Captures `rootConversationId` (falling back to `conversationId`), `workspacePaths`, and `cwd` from Antigravity's stdin payload, writes a session record under `${PLUGIN_DATA}/sessions/<id>.json`, and emits a dual-channel protojson payload: a compact 4-line model-visible `systemMessage` (session binding, active `ptc.*` namespaces, and routing triggers) plus a zero-model-token `metadata.user_markdown` banner emitted only when unadopted non-OAuth Antigravity MCP servers are detected. Using `rootConversationId` allows a conversation and its subagents to share one **Session**.
 2. **Explicit tool parameter fallback**: Every MCP tool accepts optional `sessionId` and `workspace` parameters so `nanoneko` still functions cleanly if hooks are disabled or in multi-workspace sessions.
 
 ### 4-Layer Mount Topology
@@ -210,8 +211,9 @@ Because Antigravity provides no `PluginUninstall` hook, `nanoneko` stores its **
 
 | Path | Role | Trust & Precedence |
 | --- | --- | --- |
-| `~/.config/nanoneko/config.toml` (or `$NANONEKO_CONFIG`) | Global user configuration (OS Sandbox backend, sync mode, network mode, pre-approved mounts, explicit Federated MCP servers, optional WASI toolboxes, skills mounts) | Fully trusted user config |
-| `<workspace>/.agents/nanoneko.toml` | Optional project-scoped overrides | Trust-gated: narrowing rules (sync mode, stricter `deny` paths, network `deny`/`ask`) apply automatically; executable `stdio` MCP servers or extra host mounts require explicit user trust/confirmation |
+| `~/.config/nanoneko/config.toml` (or `$NANONEKO_CONFIG`) | Global user configuration (Execution/PTC incl. `ptc.allow_overlay_commit`, OS Sandbox backend, network policy, pre-approved mounts, explicit Federated MCP servers, optional WASI ToolPacks, UI locale) | Fully trusted user config (single source of truth written atomically by `nanoneko-ctl` and **Sandbox Console**) |
+| `~/.config/nanoneko/toolboxes/` (or `$NANONEKO_TOOLBOXES_DIR`) | Persistent user-installed WASI 0.3 **ToolPack** store | External to `${PLUGIN_ROOT}`; survives plugin upgrades; validated (`abi = "wasip3"`, layer 1 component, SHA-256, protected-command guard) with atomic rollback on upgrade failure |
+| `<workspace>/.agents/nanoneko.toml` | Optional project-scoped overrides | Trust-gated: narrowing rules (sync mode, stricter `deny` paths, network `deny`/`ask`, disabling `ptc.allow_overlay_commit`) apply automatically; executable `stdio` MCP servers, extra host mounts, optional ToolPacks, or enabling `ptc.allow_overlay_commit` require explicit user trust |
 | `~/.config/nanoneko/handoff.json` | Persistent **Handoff Ledger** | External to plugin dir; survives upgrades and uninstallation |
 | `~/.config/nanoneko/statusline-chain.json` | Persistent **Status Line Chain** ledger | External to plugin dir; records pre-existing Antigravity CLI `statusLine` for atomic restoration |
 | `${PLUGIN_DATA}/sessions/` | Ephemeral `SessionStart` session-to-workspace bindings & runtime logs | Managed internally by the plugin |

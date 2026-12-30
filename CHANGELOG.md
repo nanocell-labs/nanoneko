@@ -8,6 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Unified Antigravity App Sandbox Console (`Monitor` | `MCP Servers` | `ToolPacks` | `Settings`)**:
+  - Promoted `ui://nanoneko/monitor.html` (`monitor` tool, `aux_pane` + `global`, zero-CDN `csp: {}`, EN / Simplified Chinese) into a four-tab **Sandbox Console** while preserving the existing read-only **Sandbox Monitor** tab design unchanged.
+  - Added dual-gated app-only management tools (`console_config`, `console_mcp`, `console_toolbox`, alongside `monitor_poll`) protected by both `_meta.ui.visibility: ["app"]` and server-side `io.modelcontextprotocol/ui` capability checks so non-UI CLI clients and models can neither list nor call them.
+  - Added live **Federated MCP Server** hot-reconciliation (`McpFederationHub.rebindAllSessions`) and idle-session-guarded **ToolPack** reloads (`SessionManager.reloadIdleSessions`, protecting busy and dirty-overlay sessions).
+- **Persistent ToolPack Store, Atomic Config Writer & 100% CLI Parity (`nanoneko-ctl`)**:
+  - Added canonical atomic TOML writing (`src/config/writer.ts`) with round-trip schema validation and `[ui] locale` persistence.
+  - Added persistent `~/.config/nanoneko/toolboxes/` **ToolPack** management (official `@nanocell/toolbox-office` and `@nanocell/toolbox-typst` catalog, third-party `--ignore-scripts` npm packages, and local `nanocell-toolbox.toml` directories) with manual update checks and atomic validated upgrades (`abi = "wasip3"`, WASI 0.3 Component layer 1, SHA-256, protected-command guard, automatic rollback on failure, and filter-drift warnings).
+  - Added `nanoneko-ctl config {list|get|set|unset|reset|path}`, `nanoneko-ctl toolbox {list|install|update|uninstall|enable|disable|config}`, expanded `nanoneko-ctl mcp {status|discover|adopt|release|restore|add|remove|enable|disable|test}`, interactive TTY **ToolPack** opt-in during `nanoneko-ctl install` (`--toolboxes` / `--no-toolboxes`), and enriched `nanoneko-ctl doctor` reporting.
+- **Dual-Purpose PTC Primitives & Context-First Guidance**:
+  - Registered four policy-enforced local primitives (`ptc.preset.exec`, `ptc.preset.grep`, `ptc.preset.glob`, `ptc.preset.diff`), plus opt-in `ptc.preset.commit` / `ptc.preset.discard` gated behind `[ptc] allow_overlay_commit = false` with Workspace Trust protection against untrusted project widening.
+  - Upgraded `SessionStart` hook to dual-channel protojson (compact 4-line model-visible `systemMessage` + zero-model-token `metadata.user_markdown` banner for unadopted non-OAuth Antigravity MCP servers) and refreshed L1 tool descriptions, `AGENTS.md`, `nanoneko-ptc` skill, and `sandbox-worker` prompt.
+
+### Changed
+
+- **Upstream `@nanocell/core@^0.4.3`, Pure-Rust OS Sandbox & Native BM25 Discovery**:
+  - Upgraded `@nanocell/core` to `^0.4.3` and `@nanocell/toolbox` to `0.3.14`, removed deprecated `@nanocell/runtime-wasm-os` and Node.js JSPI runtime gates (`engines.node >= 22.18.0`), switched `ptc_discover(action: "search")` to Nanocell's native Rust BM25 search engine, forwarded `NANOCELL_ROOT_DIR`, and added `toolboxes.*.commands` filtering.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

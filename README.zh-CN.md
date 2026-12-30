@@ -146,7 +146,7 @@ agy plugin install ./dist/plugin
 
 ### 管理命令（`nanoneko-ctl`）
 
-全局安装后，可以直接运行 `nanoneko-ctl`（或简写 `nanoneko`）进行环境检查和 **MCP Handoff** 管理。
+全局安装后，可直接通过 `nanoneko-ctl`（或简写 `nanoneko`）进行环境诊断、**ToolPack** 扩展安装更新、**Federated MCP Server** 与 **MCP Handoff** 管理以及全局配置维护，与 Antigravity App 的 **Sandbox Console** 保持 100% 功能对等。
 
 查看运行环境、实时 **Sandbox Monitor** 状态和当前 **MCP Handoff** 状态：
 
@@ -164,33 +164,45 @@ nanoneko-ctl statusline status
 nanoneko-ctl statusline uninstall
 ```
 
-将 Antigravity 中的 MCP 服务器接入 `nanoneko` PTC，并禁用原配置中的重复项：
+在持久化仓库（`~/.config/nanoneko/toolboxes/`）中安装、检查更新、原子升级或配置可选 WASI 0.3 **ToolPack**：
 
 ```bash
+nanoneko-ctl toolbox list --available
+nanoneko-ctl toolbox install office --preset docs
+nanoneko-ctl toolbox update --check
+nanoneko-ctl toolbox update --all
+nanoneko-ctl toolbox config office --commands pdf,xlsx
+```
+
+管理直配 **Federated MCP Server** 与可逆 **MCP Handoff**：
+
+```bash
+nanoneko-ctl mcp discover
 nanoneko-ctl mcp adopt <server-name> --disable-agy
-```
-
-释放单个已接入的服务器并恢复原配置：
-
-```bash
+nanoneko-ctl mcp add <name> --command node --arg ./server.mjs
+nanoneko-ctl mcp test <name>
 nanoneko-ctl mcp release <server-name>
+nanoneko-ctl mcp restore
 ```
 
-按 **Handoff Ledger** 一键恢复所有已接管的服务器：
+管理 `~/.config/nanoneko/config.toml` 全局偏好设置（执行与 PTC、网络策略、OS Sandbox、安全与信任、界面语言）：
 
 ```bash
-nanoneko-ctl mcp restore
+nanoneko-ctl config list
+nanoneko-ctl config set ptc.allow_overlay_commit true
+nanoneko-ctl config set ui.locale zh-CN
+nanoneko-ctl config reset
 ```
 
 ## 核心能力
 
-- **进程内多语言 PTC 运行时（`ptc`）**：在 **Core Sandbox** 中直接运行 TypeScript/JavaScript（**QuickJS-NG + Oxc**）与 Python 3（**Monty**）编排脚本，通过 `ptc.all()`、`ptc.search()`、`ptc.list()` 渐进式发现并组合调用工具，避免多轮中间结果撑爆上下文窗口。
-- **免容器 POSIX Shell 与 WASI 0.3 工具链（`exec`）**：亚毫秒级 Bash 5（`Brush`）管道与纯 Rust WASI 0.3 工具集（`coreutils`、`rg`、`sed`、`awk`、`jq`、`find`、`tar`、`curl`、`wget`、`xh`、只读 `git`），支持按需扩展 `@nanocell/toolbox-office` 与 `@nanocell/toolbox-typst`。
+- **双重定位 PTC 运行时（`ptc`）**：在 **Core Sandbox** 中直接运行 TypeScript/JavaScript（**QuickJS-NG + Oxc**）与 Python 3（**Monty**），既适合独立多文件批处理与结构化数据转换（内置 `zod`、`yaml`、`toml`、`papaparse`、`dayjs`、`axios`、`requests`、`difflib`、`subprocess`），也支持通过本地受控原语 `ptc.preset.{exec,grep,glob,diff,requestMount}`（及可配置的 `commit`/`discard`）、WASI **ToolPack** WIT 接口与 **Federated MCP Server** 编排调用，并由原生 Rust BM25 引擎驱动 `ptc_discover`。
+- **免容器 POSIX Shell 与持久化 WASI 0.3 ToolPack（`exec`）**：亚毫秒级 Bash 5（`Brush`）管道与纯 Rust WASI 0.3 工具集（`coreutils`、`rg`、`sed`、`awk`、`jq`、`find`、`tar`、`sqlite3`、`curl`、`wget`、`xh`、只读 `git`）；通过 `~/.config/nanoneko/toolboxes/` 持久化安装与原子升级 `@nanocell/toolbox-office`、`@nanocell/toolbox-typst`、第三方 npm 包或本地 `nanocell-toolbox.toml` 目录，升级前自动执行 ABI/SHA-256/受保护命令校验，失败自动回滚。
 - **可选 OS Sandbox 懒加载升级**：当遇到完整 CPython / Node 依赖或 Linux 用户态命令时，按需升级至 **OS Sandbox**（默认 `backend: 'auto'`——macOS `sandbox-exec` / Linux `bwrap`，或在 Windows/全平台直接通过 `@nanocell/native` 内置纯 Rust `crates/nanocell-os` 运行 Wasm-Linux，无需 Node.js JSPI）。
-- **事务型 SQLite VFS 与 CoW 工作区隔离**：通过 `SessionStart` 钩子自动挂载会话 **Workspace**，以 **Alias Mount** 强制单一 Overlay 不变量防重叠文件重复；支持 **Composite Snapshot** 存档/原子回滚、默认 `auto-commit` 同步模式（与原生构建无缝协同）及可选 `staged-cow` 隔离实验模式。
-- **MCP-to-PTC Hub 与可逆 MCP Handoff**：聚合下游 `stdio` / Streamable HTTP MCP 服务为 **Federated MCP Server**（`ptc.<server>.*`）；支持按需接管用户 Antigravity `mcp_config.json` 中的服务器并禁用原注册项，通过插件目录外的 **Handoff Ledger**（`~/.config/nanoneko/handoff.json`）保障分离或卸载时一键无损恢复。
-- **分层安全护栏**：宿主机敏感凭证目录永久 Hard-Deny、工作区敏感文件默认保护、外部目录 **Mount Grant** 走 MCP Elicitation 交互审批，以及 4 种 **Network Policy Mode**（默认 `allow` 公网放行 + SSRF 私网防护，另支持 `ask`、`bypass`、`deny`）。
-- **双端官方 Sandbox Monitor**：纯只读实时观测 **Session** 运行状态、进程/VFS/**Overlay** 资源占用与脱敏实时调用流（含 `AuditEvent`）——Antigravity App 通过官方 **MCP Apps**（`aux_pane` + `global`，支持 EN / 简体中文）展示，Antigravity CLI 通过可逆宽屏自适应 **Status Line Chain**（`neko`）与 `nanoneko-ctl status --watch` 展示，底层采用无端口瞬时 **Telemetry Snapshot**，零 CDP 注入。
+- **事务型 SQLite VFS 与 CoW 工作区隔离**：通过双通道 `SessionStart` 钩子自动挂载会话 **Workspace**，以 **Alias Mount** 强制单一 Overlay 不变量防重叠文件重复；支持 **Composite Snapshot** 存档/原子回滚、默认 `auto-commit` 同步模式（与原生构建无缝协同）及可选 `staged-cow` 隔离实验模式。
+- **MCP-to-PTC Hub 与可逆 MCP Handoff**：聚合下游 `stdio` / Streamable HTTP MCP 服务为 **Federated MCP Server**（`ptc.<server>.*`），支持实时连通测试与热重连；支持接管 Antigravity 非 OAuth `mcp_config.json` 服务器并由插件目录外的 **Handoff Ledger**（`~/.config/nanoneko/handoff.json`）保障无损恢复。
+- **分层安全护栏**：宿主机敏感凭证目录永久 Hard-Deny、工作区敏感文件默认保护、Workspace Trust 严格拦截未信任项目提权（含禁止未信任 `.agents/nanoneko.toml` 开启 `ptc.allow_overlay_commit`）、外部目录 **Mount Grant** 走 MCP Elicitation 审批，以及 4 种 **Network Policy Mode**（`allow` / `ask` / `bypass` / `deny`）。
+- **统一 Sandbox Console（Antigravity App）与全量 CLI 对等**：Antigravity App 通过零外部 CDN 的官方 **MCP Apps**（`ui://nanoneko/monitor.html`，`aux_pane` + `global`，EN / 简体中文）提供单一四选项卡 **Sandbox Console**（`监视` [保留原只读 **Sandbox Monitor** 零设计改动]、`MCP 服务器`、`扩展工具包`、`设置`），全部管理写工具均经 `visibility: ["app"]` 与客户端 UI 能力双重隔离，对模型与 CLI 彻底不可见；Antigravity CLI 则提供可逆宽屏自适应 **Status Line Chain**（`neko`）、`nanoneko-ctl status --watch` 以及 100% 对等的 `nanoneko-ctl config / toolbox / mcp` 命令。
 
 ## 执行边界
 

@@ -1,8 +1,36 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { HostMountMode } from '@nanocell/core';
 import type { WorkspaceSyncMode } from '@nanocell/harness-runtime';
+import { loadNanonekoConfig } from '../config/loader.js';
 import type { NetworkPolicyMode, OsSandboxBackendChoice } from '../config/schema.js';
 import type { McpFederationHub } from '../federation/ptc-hub.js';
+import {
+  listGlobalConfig,
+  patchGlobalConfigValues,
+  resetGlobalConfig,
+  setGlobalConfigValue,
+  unsetGlobalConfigValue,
+} from '../management/config-service.js';
+import {
+  addMcpServer,
+  adoptMcpServer,
+  getMcpManagementSnapshot,
+  releaseMcpServer,
+  removeMcpServer,
+  restoreAllMcpServers,
+  setMcpServerEnabled,
+  testMcpServerConnectivity,
+} from '../management/mcp-service.js';
+import {
+  checkToolboxUpdates,
+  configureToolbox,
+  installToolbox,
+  listToolboxes,
+  setToolboxEnabled,
+  uninstallToolbox,
+  updateToolboxes,
+  type ToolboxPackageRunner,
+} from '../management/toolbox-service.js';
 import { MONITOR_UI_RESOURCE_URI } from '../monitor/ui-html.js';
 import type { SessionManager } from '../session/session-manager.js';
 import type { SandboxTelemetryCollector } from '../telemetry/collector.js';
@@ -14,6 +42,13 @@ export interface ToolDispatchContext {
   readonly hub: McpFederationHub;
   readonly telemetry?: SandboxTelemetryCollector;
   readonly telemetryInstancesDir?: string;
+  readonly clientSupportsUi?: boolean;
+  readonly configPath?: string;
+  readonly toolboxesDir?: string;
+  readonly globalAgyMcpConfigPath?: string;
+  readonly toolboxRunner?: ToolboxPackageRunner;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly homeDir?: string;
 }
 
 export interface ToolCallOutput {
@@ -281,7 +316,7 @@ export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
   {
     name: 'monitor',
     description:
-      'Inspect live Nanoneko Sandbox Monitor telemetry (Session runtime state, Core/OS Sandbox status, process/VFS/Overlay occupancy, and live/recent calls). Opens the read-only Sandbox Monitor view in Antigravity App and returns a plain-text status summary in Antigravity CLI.',
+      'Inspect live Nanoneko Sandbox Monitor telemetry (Session runtime state, Core/OS Sandbox status, process/VFS/Overlay occupancy, and live/recent calls). Opens the Sandbox Console (Monitor, MCP Servers, ToolPacks, Settings) in Antigravity App and returns a plain-text status summary in Antigravity CLI.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -294,8 +329,8 @@ export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
       },
       'com.google.antigravity/ui': {
         entrypoints: [
-          { type: 'aux_pane', title: 'Sandbox Monitor', tabKey: 'resourceUri' },
-          { type: 'global', title: 'Sandbox Monitor' },
+          { type: 'aux_pane', title: 'Sandbox Console', tabKey: 'resourceUri' },
+          { type: 'global', title: 'Sandbox Console' },
         ],
       },
     },
@@ -305,12 +340,11 @@ export const NANONEKO_TOOL_DEFINITIONS: readonly Tool[] = [
 /**
  * Internal read-only polling tool advertised only when the MCP client declares
  * `io.modelcontextprotocol/ui` support during `initialize`, keeping non-UI CLI
- * clients free of extra polling tool declarations.
+ * clients and models free of extra polling tool declarations.
  */
 export const MONITOR_POLL_TOOL_DEFINITION: Tool = {
   name: 'monitor_poll',
-  description:
-    'Read-only live telemetry polling endpoint used by the Sandbox Monitor MCP App view.',
+  description: 'Read-only live telemetry polling endpoint used by the Sandbox Console Monitor tab.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -327,6 +361,131 @@ export const MONITOR_POLL_TOOL_DEFINITION: Tool = {
     },
   },
 };
+
+export const CONSOLE_CONFIG_TOOL_DEFINITION: Tool = {
+  name: 'console_config',
+  description:
+    'App-only Sandbox Console settings endpoint for reading and atomically updating global config.toml preferences.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: {
+        type: 'string',
+        enum: ['list', 'set', 'patch', 'unset', 'reset'],
+      },
+      key: { type: 'string' },
+      value: {},
+      patch: { type: 'object' },
+      includeExtensionsAndMcp: { type: 'boolean' },
+    },
+    required: ['action'],
+  },
+  _meta: {
+    ui: {
+      resourceUri: MONITOR_UI_RESOURCE_URI,
+      visibility: ['app'],
+    },
+  },
+};
+
+export const CONSOLE_MCP_TOOL_DEFINITION: Tool = {
+  name: 'console_mcp',
+  description:
+    'App-only Sandbox Console MCP management endpoint for configured Federated MCP Servers, MCP Handoff, live connectivity tests, and hub hot-reconciliation.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: {
+        type: 'string',
+        enum: [
+          'status',
+          'add',
+          'remove',
+          'enable',
+          'disable',
+          'adopt',
+          'release',
+          'restore',
+          'test',
+        ],
+      },
+      name: { type: 'string' },
+      type: { type: 'string', enum: ['stdio', 'http'] },
+      command: { type: 'string' },
+      args: { type: 'array', items: { type: 'string' } },
+      env: { type: 'object', additionalProperties: { type: 'string' } },
+      cwd: { type: 'string' },
+      url: { type: 'string' },
+      headers: { type: 'object', additionalProperties: { type: 'string' } },
+      description: { type: 'string' },
+      enabledTools: { type: 'array', items: { type: 'string' } },
+      disabledTools: { type: 'array', items: { type: 'string' } },
+      timeoutSeconds: { type: 'number' },
+      disabled: { type: 'boolean' },
+      workspaceDir: { type: 'string' },
+      disableInAgy: { type: 'boolean' },
+      sourceConfigPath: { type: 'string' },
+      timeoutMs: { type: 'number' },
+    },
+    required: ['action'],
+  },
+  _meta: {
+    ui: {
+      resourceUri: MONITOR_UI_RESOURCE_URI,
+      visibility: ['app'],
+    },
+  },
+};
+
+export const CONSOLE_TOOLBOX_TOOL_DEFINITION: Tool = {
+  name: 'console_toolbox',
+  description:
+    'App-only Sandbox Console ToolPack management endpoint for installing, checking updates, atomically upgrading, configuring, and toggling WASI 0.3 ToolPacks.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: {
+        type: 'string',
+        enum: [
+          'list',
+          'install',
+          'check_updates',
+          'update',
+          'uninstall',
+          'enable',
+          'disable',
+          'config',
+        ],
+      },
+      id: { type: 'string' },
+      specifier: { type: 'string' },
+      all: { type: 'boolean' },
+      preset: {},
+      commands: {},
+      include: {},
+      exclude: {},
+      enabled: { type: 'boolean' },
+    },
+    required: ['action'],
+  },
+  _meta: {
+    ui: {
+      resourceUri: MONITOR_UI_RESOURCE_URI,
+      visibility: ['app'],
+    },
+  },
+};
+
+export const APP_ONLY_TOOL_DEFINITIONS: readonly Tool[] = [
+  MONITOR_POLL_TOOL_DEFINITION,
+  CONSOLE_CONFIG_TOOL_DEFINITION,
+  CONSOLE_MCP_TOOL_DEFINITION,
+  CONSOLE_TOOLBOX_TOOL_DEFINITION,
+];
+
+export const APP_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set(
+  APP_ONLY_TOOL_DEFINITIONS.map((t) => t.name),
+);
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -1047,6 +1206,319 @@ async function handleMonitorPollTool({
   return buildMonitorOutput(ctx, sessionReq, true);
 }
 
+async function handleConsoleConfigTool({ ctx, args }: ToolHandlerInput): Promise<ToolCallOutput> {
+  const action = optString(args.action);
+  const cfgOpts = {
+    configPath: ctx.configPath,
+    env: ctx.env,
+    homeDir: ctx.homeDir,
+  };
+
+  if (action === 'list') {
+    const config = listGlobalConfig(cfgOpts);
+    return okResult(`Loaded configuration from ${config.configPath}.`, { config });
+  }
+  if (action === 'set') {
+    const key = optString(args.key);
+    if (!key) return errResult('Action "set" requires "key".');
+    const config = setGlobalConfigValue(key, args.value, cfgOpts);
+    const reloadOutcomes = key === 'ui.locale' ? [] : await ctx.sessions.reloadIdleSessions();
+    return okResult(`Updated '${key}'.`, { config, reloadOutcomes });
+  }
+  if (action === 'patch') {
+    const patch = asRecord(args.patch);
+    const keys = Object.keys(patch);
+    const config = patchGlobalConfigValues(patch, cfgOpts);
+    const needsReload = keys.some((k) => k !== 'ui.locale');
+    const reloadOutcomes = needsReload ? await ctx.sessions.reloadIdleSessions() : [];
+    return okResult(`Updated ${keys.length} setting(s).`, { config, reloadOutcomes });
+  }
+  if (action === 'unset') {
+    const key = optString(args.key);
+    if (!key) return errResult('Action "unset" requires "key".');
+    const config = unsetGlobalConfigValue(key, cfgOpts);
+    const reloadOutcomes = key === 'ui.locale' ? [] : await ctx.sessions.reloadIdleSessions();
+    return okResult(`Unset '${key}'.`, { config, reloadOutcomes });
+  }
+  if (action === 'reset') {
+    const config = resetGlobalConfig({
+      ...cfgOpts,
+      includeExtensionsAndMcp: optBool(args.includeExtensionsAndMcp) === true,
+    });
+    const reloadOutcomes = await ctx.sessions.reloadIdleSessions();
+    return okResult('Reset global settings to defaults.', { config, reloadOutcomes });
+  }
+  return errResult(`Invalid console_config action '${String(action)}'.`);
+}
+
+async function hotReconcileHubSessions(ctx: ToolDispatchContext): Promise<void> {
+  const live = ctx.sessions.listSessions();
+  if (live.length === 0) return;
+  await ctx.hub.rebindAllSessions(live, (session) => {
+    const fresh = loadNanonekoConfig({
+      configPath: ctx.configPath,
+      workspaceDir: session.primaryWorkspaceHostDir,
+      env: ctx.env,
+      homeDir: ctx.homeDir,
+    });
+    return fresh.mcpServers;
+  });
+  for (const session of live) {
+    ctx.telemetry?.notifySessionStateChanged(session.sessionId);
+  }
+}
+
+async function handleConsoleMcpTool({ ctx, args }: ToolHandlerInput): Promise<ToolCallOutput> {
+  const action = optString(args.action);
+  const liveSessions = ctx.sessions.listSessions();
+  const workspaceDir =
+    optString(args.workspaceDir) ?? liveSessions[0]?.primaryWorkspaceHostDir ?? undefined;
+  const mcpOpts = {
+    configPath: ctx.configPath,
+    ledger: ctx.hub.ledger,
+    globalAgyMcpConfigPath: ctx.globalAgyMcpConfigPath,
+    workspaceDir,
+    hub: ctx.hub,
+    env: ctx.env,
+    homeDir: ctx.homeDir,
+  };
+
+  if (action === 'status') {
+    const snapshot = getMcpManagementSnapshot(mcpOpts);
+    return okResult(
+      `MCP servers: ${snapshot.configuredServers.length} configured, ${snapshot.adoptedServers.length} adopted, ${snapshot.adoptableCandidates.length} adoptable.`,
+      { snapshot },
+    );
+  }
+
+  if (action === 'add') {
+    const name = optString(args.name);
+    const type = optString(args.type) === 'http' ? 'http' : 'stdio';
+    if (!name) return errResult('Action "add" requires "name".');
+    addMcpServer(
+      {
+        name,
+        type,
+        command: optString(args.command),
+        args: optStringArray(args.args),
+        env: optStringMap(args.env),
+        cwd: optString(args.cwd),
+        url: optString(args.url),
+        headers: optStringMap(args.headers),
+        description: optString(args.description),
+        enabledTools: optStringArray(args.enabledTools),
+        disabledTools: optStringArray(args.disabledTools),
+        timeoutSeconds: optNumber(args.timeoutSeconds),
+        disabled: optBool(args.disabled),
+      },
+      mcpOpts,
+    );
+    await hotReconcileHubSessions(ctx);
+    const snapshot = getMcpManagementSnapshot(mcpOpts);
+    return okResult(`Saved MCP server '${name}'.`, { snapshot });
+  }
+
+  if (action === 'remove') {
+    const name = optString(args.name);
+    if (!name) return errResult('Action "remove" requires "name".');
+    removeMcpServer(name, mcpOpts);
+    await hotReconcileHubSessions(ctx);
+    const snapshot = getMcpManagementSnapshot(mcpOpts);
+    return okResult(`Removed MCP server '${name}'.`, { snapshot });
+  }
+
+  if (action === 'enable' || action === 'disable') {
+    const name = optString(args.name);
+    if (!name) return errResult(`Action "${action}" requires "name".`);
+    setMcpServerEnabled(name, action === 'enable', mcpOpts);
+    await hotReconcileHubSessions(ctx);
+    const snapshot = getMcpManagementSnapshot(mcpOpts);
+    return okResult(`${action === 'enable' ? 'Enabled' : 'Disabled'} MCP server '${name}'.`, {
+      snapshot,
+    });
+  }
+
+  if (action === 'adopt') {
+    const name = optString(args.name);
+    if (!name) return errResult('Action "adopt" requires "name".');
+    const { result } = adoptMcpServer(
+      {
+        serverName: name,
+        workspaceDir: optString(args.workspaceDir),
+        disableInAgy: optBool(args.disableInAgy) !== false,
+        sourceConfigPath: optString(args.sourceConfigPath),
+      },
+      mcpOpts,
+    );
+    await hotReconcileHubSessions(ctx);
+    const snapshot = getMcpManagementSnapshot(mcpOpts);
+    return okResult(`Adopted MCP server '${result.entry.serverName}'.`, { result, snapshot });
+  }
+
+  if (action === 'release') {
+    const name = optString(args.name);
+    if (!name) return errResult('Action "release" requires "name".');
+    const { outcome } = releaseMcpServer(
+      name,
+      { workspaceDir: optString(args.workspaceDir) },
+      mcpOpts,
+    );
+    if (outcome.status === 'error') {
+      return errResult(outcome.message ?? `Failed to release '${name}'.`, { outcome });
+    }
+    await hotReconcileHubSessions(ctx);
+    const snapshot = getMcpManagementSnapshot(mcpOpts);
+    return okResult(`Released MCP server '${name}' (${outcome.status}).`, { outcome, snapshot });
+  }
+
+  if (action === 'restore') {
+    const { outcomes } = restoreAllMcpServers(mcpOpts);
+    await hotReconcileHubSessions(ctx);
+    const snapshot = getMcpManagementSnapshot(mcpOpts);
+    return okResult(`Restored ${outcomes.length} adopted MCP server(s).`, { outcomes, snapshot });
+  }
+
+  if (action === 'test') {
+    const name = optString(args.name);
+    if (!name) return errResult('Action "test" requires "name".');
+    const testResult = await testMcpServerConnectivity(
+      { serverName: name, timeoutMs: optNumber(args.timeoutMs) },
+      mcpOpts,
+    );
+    return testResult.ok
+      ? okResult(
+          `Connected to '${name}' (${testResult.toolCount} tool(s), ${testResult.latencyMs}ms).`,
+          {
+            testResult,
+          },
+        )
+      : errResult(testResult.error ?? `Failed to connect to '${name}'.`, { testResult });
+  }
+
+  return errResult(`Invalid console_mcp action '${String(action)}'.`);
+}
+
+function parseOptionalNullableStringArray(raw: unknown): readonly string[] | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (Array.isArray(raw)) {
+    const clean = raw
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    return clean.length > 0 ? clean : null;
+  }
+  if (typeof raw === 'string') {
+    const clean = raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return clean.length > 0 ? clean : null;
+  }
+  return undefined;
+}
+
+async function handleConsoleToolboxTool({ ctx, args }: ToolHandlerInput): Promise<ToolCallOutput> {
+  const action = optString(args.action);
+  const tbOpts = {
+    configPath: ctx.configPath,
+    toolboxesDir: ctx.toolboxesDir,
+    runner: ctx.toolboxRunner,
+    env: ctx.env,
+    homeDir: ctx.homeDir,
+  };
+
+  if (action === 'list') {
+    const list = listToolboxes(tbOpts);
+    return okResult(`Loaded ${list.installed.length} configured ToolPack(s).`, { list });
+  }
+
+  if (action === 'install') {
+    const specifier = optString(args.specifier);
+    if (!specifier) return errResult('Action "install" requires "specifier".');
+    const res = await installToolbox(
+      {
+        specifier,
+        id: optString(args.id),
+        preset: optString(args.preset),
+        commands: optStringArray(args.commands),
+        include: optStringArray(args.include),
+        exclude: optStringArray(args.exclude),
+        enabled: optBool(args.enabled) !== false,
+      },
+      tbOpts,
+    );
+    const reloadOutcomes = await ctx.sessions.reloadIdleSessions();
+    return okResult(`Installed ToolPack '${res.id}' v${res.version}.`, {
+      ...res,
+      reloadOutcomes,
+    });
+  }
+
+  if (action === 'check_updates') {
+    const checks = await checkToolboxUpdates(optString(args.id), tbOpts);
+    return okResult(`Checked ${checks.length} ToolPack(s) for updates.`, { checks });
+  }
+
+  if (action === 'update') {
+    const id = optString(args.id);
+    const all = optBool(args.all) === true || !id;
+    const res = await updateToolboxes({ id, all }, tbOpts);
+    const reloadOutcomes = await ctx.sessions.reloadIdleSessions();
+    const hasErr = res.outcomes.some((o) => o.status === 'rolled-back' || o.status === 'error');
+    const summary = res.outcomes.map((o) => `${o.id}: ${o.status}`).join(', ');
+    return hasErr
+      ? errResult(`ToolPack update issues: ${summary}`, { ...res, reloadOutcomes })
+      : okResult(`ToolPack update complete: ${summary}`, { ...res, reloadOutcomes });
+  }
+
+  if (action === 'uninstall') {
+    const id = optString(args.id);
+    if (!id) return errResult('Action "uninstall" requires "id".');
+    const res = await uninstallToolbox(id, tbOpts);
+    const reloadOutcomes = await ctx.sessions.reloadIdleSessions();
+    return okResult(`Uninstalled ToolPack '${id}'.`, { ...res, reloadOutcomes });
+  }
+
+  if (action === 'enable' || action === 'disable') {
+    const id = optString(args.id);
+    if (!id) return errResult(`Action "${action}" requires "id".`);
+    const list = setToolboxEnabled(id, action === 'enable', tbOpts);
+    const reloadOutcomes = await ctx.sessions.reloadIdleSessions();
+    return okResult(`${action === 'enable' ? 'Enabled' : 'Disabled'} ToolPack '${id}'.`, {
+      list,
+      reloadOutcomes,
+    });
+  }
+
+  if (action === 'config') {
+    const id = optString(args.id);
+    if (!id) return errResult('Action "config" requires "id".');
+    const preset =
+      args.preset === undefined
+        ? undefined
+        : args.preset === null || (typeof args.preset === 'string' && !args.preset.trim())
+          ? null
+          : typeof args.preset === 'string'
+            ? args.preset.trim()
+            : undefined;
+    const list = configureToolbox(
+      id,
+      {
+        preset,
+        commands: parseOptionalNullableStringArray(args.commands),
+        include: parseOptionalNullableStringArray(args.include),
+        exclude: parseOptionalNullableStringArray(args.exclude),
+      },
+      tbOpts,
+    );
+    const reloadOutcomes = await ctx.sessions.reloadIdleSessions();
+    return okResult(`Updated ToolPack '${id}' configuration.`, { list, reloadOutcomes });
+  }
+
+  return errResult(`Invalid console_toolbox action '${String(action)}'.`);
+}
+
 const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
   ptc: handlePtcTool,
   exec: handleExecTool,
@@ -1056,6 +1528,9 @@ const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
   session: handleSessionTool,
   monitor: handleMonitorTool,
   monitor_poll: handleMonitorPollTool,
+  console_config: handleConsoleConfigTool,
+  console_mcp: handleConsoleMcpTool,
+  console_toolbox: handleConsoleToolboxTool,
 };
 
 export async function dispatchNanonekoTool(
@@ -1071,6 +1546,11 @@ export async function dispatchNanonekoTool(
   };
 
   try {
+    // Defense-in-depth second gate: never allow non-UI clients to invoke app-only Console tools
+    // even if called directly by name without appearing in `tools/list`.
+    if (APP_ONLY_TOOL_NAMES.has(toolName) && ctx.clientSupportsUi === false) {
+      return errResult(`Tool '${toolName}' is restricted to MCP Apps UI clients.`);
+    }
     const handler = TOOL_HANDLERS[toolName];
     if (!handler) {
       return errResult(`Unknown tool '${toolName}'.`);

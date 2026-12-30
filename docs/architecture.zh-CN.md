@@ -28,9 +28,10 @@
 +-------------------------------------------------------------------+
 |                nanoneko MCP Server (Node.js / TS)                 |
 | Eager: ptc, exec | Lazy: ptc_discover, snapshot, mount, session,  |
-|                          monitor（+ 能力门控 monitor_poll）        |
+|                          monitor（+ UI 能力门控 app-only 工具）    |
 |  - SessionManager（按 rootConversationId 绑定）                    |
 |  - SandboxTelemetryCollector -> 每进程 Telemetry Snapshot          |
+|  - 共享管理服务层（config / toolbox / mcp）                        |
 |  - MountLayout + PathMapper + buildMirroredPolicy（单一 Overlay）  |
 |  - AccessGrantStore（MCP Elicitation + Hard-Deny 黑名单）          |
 |  - NetworkPolicyManager（allow / ask / bypass / deny）            |
@@ -99,7 +100,7 @@ dist/plugin/
   - **QuickJS-NG + Oxc**：进程内 TypeScript/JavaScript 执行（约 0.6 ms），内置 `ptc.*`、VFS 标准库与策略受控 `fetch`/`axios`。
   - **Monty**：进程内 Python 3 微虚拟机（约 0.1 ms），内置 `ptc.*`、VFS 标准库与策略受控 `requests`/`urllib3`/`urllib`。
   - **Brush Bash 5 + WASI 0.3 工具链**：纯 Rust WASI 0.3 CLI 工具集（`coreutils`、`rg`、`sed`、`awk`、`jq`、`find`、`tar`、`curl`、`wget`、`xh`、只读 `git` 以及进程内 `node`/`python3` 桥接），基于 Wasmtime 与 Cranelift AOT 缓存执行。
-  - **可选 WASI 工具箱**：`@nanocell/toolbox-office`（PDF/XLSX/DOCX/PPTX）与 `@nanocell/toolbox-typst` 作为可选依赖，仅在安装并配置启用后按需加载。
+  - **可选 WASI ToolPack**：`@nanocell/toolbox-office`（PDF/XLSX/DOCX/PPTX/图表/图像）、`@nanocell/toolbox-typst`、第三方 npm 包或本地 `nanocell-toolbox.toml` 目录均安装在插件目录之外的 `~/.config/nanoneko/toolboxes/`，按需同时注册 CLI 命令与类型化 WASI 0.3 WIT **PTC Tool**。
 - **OS Sandbox**（仅在显式指定 `runtime: 'os'` 或触发自动升级时懒加载启动，默认 `backend: 'auto'`）：
   - macOS / Linux 下 `'auto'` 优先选择低开销的 `NativeOsSandboxRuntime`（`sandbox-exec` / `bwrap`，约 10 ms）。
   - Windows 下（`NativeOsSandboxRuntime` 无原生驱动）或显式配置 `backend: 'wasm-os'` 时，按需懒加载 `@nanocell/native` 内置的纯 Rust `crates/nanocell-os`（`NativeRustOsSandbox`，基于 Wasmtime 52 + Cranelift JIT 运行 `@nanocell/unkernel`，通过 9P2000.L 直连 `SharedVfs`/`PolicyVfs` 与 SLiRP `NetworkPolicy`），在 Node.js 22.18+ 上免 JSPI 开箱即用。
@@ -121,16 +122,16 @@ Antigravity 自动将插件 MCP 服务器命名为 `<plugin-name>_<server-key>`�
 
 ### Eager 核心工具（`eager: true` 且 `_meta["antigravity/alwaysLoad"]: true`）
 
-1. **`ptc`**：在当前 **Session** 中执行 TypeScript/JavaScript（QuickJS）或 Python（Monty）PTC 程序，可访问 `ptc.*`（沙箱预置能力 + **Federated MCP Server**）、VFS `fs` 与策略受控 HTTP。支持 `language: 'ts' | 'js' | 'py'`、可选 `cwd`、`timeoutMs`、`atomic`、`sessionId`、`workspace` 与 `requestNetworkDomains`。
+1. **`ptc`**：双重定位的 TypeScript/JavaScript（QuickJS-NG + Oxc）与 Python 3（Monty）PTC 运行时——既承担本地多文件批处理与结构化解析转换，也编排 `ptc.*` 工具目录：受策略约束的本地原语 `ptc.preset.{exec,grep,glob,diff,requestMount}`（仅当 `[ptc] allow_overlay_commit = true` 时额外暴露 `commit`/`discard`）、已启用 WASI **ToolPack** WIT 接口以及 **Federated MCP Server**。支持 `language: 'ts' | 'js' | 'py'`、可选 `cwd`、`timeoutMs`、`atomic`、`sessionId`、`workspace` 与 `requestNetworkDomains`。
 2. **`exec`**：在当前 **Session** 中执行 Bash 5 / WASI 0.3 管道（或显式 **OS Sandbox** 命令）。支持 `runtime: 'auto' | 'bash' | 'os'`、`cwd`、`stdin`、`env`、`timeoutMs`、`atomic`、`rollbackOnNonZeroExit`、`requestNetworkDomains`、`sessionId` 与 `workspace`。
 
 ### Lazy 管理工具（按需通过 `call_mcp_tool` 调用）
 
-3. **`ptc_discover`**：在不执行客体代码的前提下渐进发现 `ptc.*` 目录——支持 `all`、`list(namespace)`、`search(query, limit?, namespace?)`、`stubs(namespace, language)`。
+3. **`ptc_discover`**：在不执行客体代码的前提下渐进发现 `ptc.*` 目录——支持 `all`、`list(namespace)`、`search(query, limit?, namespace?)`（由 Nanocell 原生 Rust BM25 引擎驱动）、`stubs(namespace, language)`。
 4. **`snapshot`**：管理 **Composite Snapshot** 与 **Overlay**——支持 `create`、`list`、`diff`、`rollback`、`commit`、`discard`。
 5. **`mount`**：管理 **Host Mount** 与 **Mount Grant**——支持 `list`、`request`（对工作区外路径触发 MCP Elicitation 审批）、`unmount`。
 6. **`session`**：查看与调整 **Session** 状态——支持 `info`、`reset`、`set_sync_mode`（`auto-commit` | `staged-cow`）、`set_network_mode`（`allow` | `ask` | `bypass` | `deny`）、`set_os_backend`（`auto` | `native` | `wasm-os` | `off`）与 `handoff_status`。
-7. **`monitor`**：纯只读 **Sandbox Monitor** 入口（支持空参数 `{}`）——返回可读纯文本状态摘要与结构化跨进程遥测，并为 Antigravity App **MCP Apps** 声明 `ui://nanoneko/monitor.html`（`aux_pane` 共享单标签 `tabKey: "resourceUri"` 与 `global` 全页）。仅当客户端在 `initialize` 声明支持 `io.modelcontextprotocol/ui` 时，才额外暴露 `visibility: ["app"]` 的内部 `monitor_poll` 轮询工具，保持 CLI 工具目录零额外轮询开销（详见 [ADR-0004](./adr/0004-official-surface-sandbox-observability.md)）。
+7. **`monitor`**：**Sandbox Console** / **Sandbox Monitor** 入口（支持空参数 `{}`）——返回可读纯文本状态摘要与结构化跨进程遥测，并为 Antigravity App **MCP Apps** 声明 `ui://nanoneko/monitor.html`（`aux_pane` 共享单标签 `tabKey: "resourceUri"` 与 `global` 全页，标题为 `Sandbox Console`，默认拒绝 `csp: {}`）。单一页面包含 4 个选项卡：`监视`（保持原只读 **Sandbox Monitor** 零设计改动）、`MCP 服务器`、`扩展工具包` 与 `设置`。4 个内部 app-only 工具（`monitor_poll`、`console_config`、`console_mcp`、`console_toolbox`）同时受 `_meta.ui.visibility: ["app"]` 与服务端 `io.modelcontextprotocol/ui` 能力检查双重门控，对非 UI CLI 客户端与 LLM 模型既不暴露也拒绝调用（详见 [ADR-0004](./adr/0004-official-surface-sandbox-observability.md) 与 [ADR-0006](./adr/0006-sandbox-console-and-unified-extension-management.md)）。
 
 所有工具均同时输出可读纯文本 `content` 与类型化 `structuredContent`，保证 CLI 与 App 体验完整一致。
 
@@ -140,7 +141,7 @@ Antigravity 自动将插件 MCP 服务器命名为 `<plugin-name>_<server-key>`�
 
 全局插件的 `stdio` MCP 进程启动时 `cwd` 为插件目录，因此 `nanoneko` 采用双通道绑定工作区：
 
-1. **`SessionStart` 钩子（`hooks.json`）**：从 Antigravity 传入的 stdin 读取 `rootConversationId`（旧版回退 `conversationId`）、`workspacePaths` 与 `cwd`，将绑定信息写入 `${PLUGIN_DATA}/sessions/<id>.json`，并注入一条极简 `systemMessage` 告知 Agent 当前 `sessionId` 与已挂载的工作区路径。使用 `rootConversationId` 可使主会话与其子代理共享同一 **Session**。
+1. **`SessionStart` 钩子（`hooks.json`）**：从 Antigravity 传入的 stdin 读取 `rootConversationId`（旧版回退 `conversationId`）、`workspacePaths` 与 `cwd`，将绑定信息写入 `${PLUGIN_DATA}/sessions/<id>.json`，并输出双通道 protojson：4 行极简高信号模型可见 `systemMessage`（含会话绑定、当前活跃 `ptc.*` 命名空间与精准路由触发词），以及仅在检测到未移交非 OAuth Antigravity MCP 服务器时才输出的零模型 token `metadata.user_markdown` 移交提示。使用 `rootConversationId` 可使主会话与其子代理共享同一 **Session**。
 2. **工具参数显式兜底**：所有 MCP 工具均支持可选 `sessionId` 与 `workspace` 参数，即使钩子被禁用或在多工作区场景下也可正常运作。
 
 ### 4 层挂载拓扑
@@ -210,8 +211,9 @@ Antigravity 自动将插件 MCP 服务器命名为 `<plugin-name>_<server-key>`�
 
 | 路径 | 职责 | 信任与优先级 |
 | --- | --- | --- |
-| `~/.config/nanoneko/config.toml`（或 `$NANONEKO_CONFIG`） | 用户全局配置（OS Sandbox 后端、同步模式、网络模式、预授权挂载、显式 Federated MCP、可选 WASI 工具箱、skills 挂载） | 完全受信任的用户配置 |
-| `<workspace>/.agents/nanoneko.toml` | 可选项目级配置 | 信任门控：收紧类规则（同步模式、额外 `deny`、`deny`/`ask` 网络）自动生效；项目内声明的可执行 `stdio` MCP 命令或额外宿主挂载须经用户显式信任确认 |
+| `~/.config/nanoneko/config.toml`（或 `$NANONEKO_CONFIG`） | 用户全局配置（执行与 PTC 含 `ptc.allow_overlay_commit`、OS Sandbox 后端、网络策略、预授权挂载、直配 Federated MCP、可选 WASI ToolPack、界面语言） | 完全受信任的用户配置（`nanoneko-ctl` 与 **Sandbox Console** 共用并原子写回的单一事实源） |
+| `~/.config/nanoneko/toolboxes/`（或 `$NANONEKO_TOOLBOXES_DIR`） | 持久化 WASI 0.3 **ToolPack** 安装仓库 | 位于 `${PLUGIN_ROOT}` 之外，跨插件升级保留；安装与升级强制执行 `abi = "wasip3"` / layer 1 / SHA-256 / 受保护命令校验，失败自动回滚 |
+| `<workspace>/.agents/nanoneko.toml` | 可选项目级配置 | 信任门控：收紧类规则（同步模式、额外 `deny`、`deny`/`ask` 网络、关闭 `ptc.allow_overlay_commit`）自动生效；可执行 `stdio` MCP、额外宿主挂载、可选 ToolPack 或开启 `ptc.allow_overlay_commit` 须经用户显式信任 |
 | `~/.config/nanoneko/handoff.json` | 持久化 **Handoff Ledger** | 位于插件目录之外，跨升级与卸载保留 |
 | `~/.config/nanoneko/statusline-chain.json` | 持久化 **Status Line Chain** 账本 | 位于插件目录之外，记录原有 Antigravity CLI `statusLine` 以便原子还原 |
 | `${PLUGIN_DATA}/sessions/` | 临时 `SessionStart` 会话工作区绑定与运行日志 | 插件内部运行态管理 |

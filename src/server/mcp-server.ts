@@ -8,9 +8,17 @@ import {
   McpError,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { getTelemetryInstancesDir } from '../config/defaults.js';
+import {
+  getGlobalAgyMcpConfigPath,
+  getHandoffLedgerPath,
+  getTelemetryInstancesDir,
+  getToolboxesDir,
+} from '../config/defaults.js';
+import { loadNanonekoConfig } from '../config/loader.js';
 import { HandoffLedger } from '../federation/handoff-ledger.js';
 import { McpFederationHub } from '../federation/ptc-hub.js';
+import type { ToolboxPackageRunner } from '../management/toolbox-service.js';
+import { createMonitorLocalizationService } from '../monitor/i18n.js';
 import {
   MONITOR_UI_MIME_TYPE,
   MONITOR_UI_RESOURCE_URI,
@@ -21,14 +29,14 @@ import { SessionBindingRegistry } from '../session/session-registry.js';
 import { SandboxTelemetryCollector } from '../telemetry/collector.js';
 import { createMcpMountApprovalPrompt, createMcpNetworkApprovalPrompt } from './elicitation.js';
 import {
-  MONITOR_POLL_TOOL_DEFINITION,
+  APP_ONLY_TOOL_DEFINITIONS,
   NANONEKO_TOOL_DEFINITIONS,
   dispatchNanonekoTool,
 } from './tools.js';
 
 export const NANONEKO_SERVER_INSTRUCTIONS =
   'Nanoneko provides a containerless Nanocell Core Sandbox (QuickJS TS/JS, Monty Python 3, Brush Bash 5 + WASI 0.3), ' +
-  'optional lazy pure-Rust OS Sandbox fallback, transactional CoW snapshots, WASI ToolPacks, a Federated MCP-to-PTC hub, and the Sandbox Monitor (`monitor`). ' +
+  'optional lazy pure-Rust OS Sandbox fallback, transactional CoW snapshots, WASI ToolPacks, a Federated MCP-to-PTC hub, and the Sandbox Console (`monitor`). ' +
   'Route to `ptc` for >=3-file batch reads/edits, structured JSON/YAML/TOML/CSV/log transforms, or programmatic calls to `ptc.preset.{exec,grep,glob,diff}` / ToolPack WIT / Federated MCP tools (use `ptc_discover` first for unfamiliar namespaces). ' +
   'Route to `exec` for POSIX/WASI shell pipelines and atomic CoW scripts; use built-in `read_file`/`edit_file` for 1-2 targeted file reads/edits; ' +
   'keep host-native compiler builds (cargo, dotnet/msbuild, xcodebuild, docker) on Antigravity `run_command`.';
@@ -38,6 +46,9 @@ export interface CreateNanonekoMcpServerOptions {
   readonly registry?: SessionBindingRegistry;
   readonly ledger?: HandoffLedger;
   readonly configPath?: string;
+  readonly toolboxesDir?: string;
+  readonly globalAgyMcpConfigPath?: string;
+  readonly toolboxRunner?: ToolboxPackageRunner;
   readonly env?: NodeJS.ProcessEnv;
   readonly homeDir?: string;
   readonly telemetryInstancesDir?: string;
@@ -89,8 +100,17 @@ export function createNanonekoMcpServer(
     },
   );
 
+  const globalAgyMcpConfigPath =
+    opts.globalAgyMcpConfigPath ?? getGlobalAgyMcpConfigPath(opts.env, opts.homeDir);
+  const toolboxesDir = opts.toolboxesDir ?? getToolboxesDir(opts.env, opts.homeDir);
+
   const hub = new McpFederationHub({
-    ledger: opts.ledger ?? new HandoffLedger(),
+    ledger:
+      opts.ledger ??
+      new HandoffLedger({
+        ledgerPath: getHandoffLedgerPath(opts.env, opts.homeDir),
+        globalAgyMcpConfigPath,
+      }),
   });
 
   let telemetry: SandboxTelemetryCollector | null = null;
@@ -160,7 +180,7 @@ export function createNanonekoMcpServer(
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const tools = clientSupportsMcpAppsUi(server)
-      ? [...NANONEKO_TOOL_DEFINITIONS, MONITOR_POLL_TOOL_DEFINITION]
+      ? [...NANONEKO_TOOL_DEFINITIONS, ...APP_ONLY_TOOL_DEFINITIONS]
       : [...NANONEKO_TOOL_DEFINITIONS];
     return { tools };
   });
@@ -169,9 +189,9 @@ export function createNanonekoMcpServer(
     resources: [
       {
         uri: MONITOR_UI_RESOURCE_URI,
-        name: 'Sandbox Monitor',
+        name: 'Sandbox Console',
         description:
-          'Live read-only observability view for Nanoneko sessions, resource occupancy, and invocation activity.',
+          'Unified Antigravity App console: read-only Sandbox Monitor telemetry, Federated MCP Servers, WASI ToolPacks, and Settings.',
         mimeType: MONITOR_UI_MIME_TYPE,
       },
     ],
@@ -181,12 +201,27 @@ export function createNanonekoMcpServer(
     if (request.params.uri !== MONITOR_UI_RESOURCE_URI) {
       throw new McpError(ErrorCode.InvalidParams, `Unknown resource URI '${request.params.uri}'.`);
     }
+    let configLocale: string | undefined;
+    try {
+      const cfg = loadNanonekoConfig({
+        configPath: opts.configPath,
+        env: opts.env,
+        homeDir: opts.homeDir,
+      });
+      configLocale = cfg.ui.locale;
+    } catch {
+      // Fall back to env/system/base locale if config.toml has syntax errors.
+    }
+    const i18n = createMonitorLocalizationService({
+      configLocale,
+      env: opts.env,
+    });
     return {
       contents: [
         {
           uri: MONITOR_UI_RESOURCE_URI,
           mimeType: MONITOR_UI_MIME_TYPE,
-          text: renderMonitorHtml({ serverVersion }),
+          text: renderMonitorHtml({ serverVersion, i18n }),
           _meta: {
             ui: {
               // Default-deny CSP: zero external scripts, fonts, or network origins.
@@ -200,7 +235,19 @@ export function createNanonekoMcpServer(
 
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const out = await dispatchNanonekoTool(
-      { sessions, hub, telemetry: telemetry ?? undefined, telemetryInstancesDir },
+      {
+        sessions,
+        hub,
+        telemetry: telemetry ?? undefined,
+        telemetryInstancesDir,
+        clientSupportsUi: clientSupportsMcpAppsUi(server),
+        configPath: opts.configPath,
+        toolboxesDir,
+        globalAgyMcpConfigPath,
+        toolboxRunner: opts.toolboxRunner,
+        env: opts.env,
+        homeDir: opts.homeDir,
+      },
       request.params.name,
       request.params.arguments,
       extra.signal,

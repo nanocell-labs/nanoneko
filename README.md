@@ -146,7 +146,7 @@ agy plugin install ./dist/plugin
 
 ### Management CLI (`nanoneko-ctl`)
 
-Run diagnostics and manage **MCP Handoff** using the globally installed `nanoneko-ctl` (or its shorthand alias `nanoneko`).
+Run diagnostics and manage **ToolPacks**, **Federated MCP Servers**, **MCP Handoff**, and global settings using `nanoneko-ctl` (or its shorthand alias `nanoneko`)—100% functionally equivalent to the Antigravity App **Sandbox Console**.
 
 Inspect runtime readiness, live **Sandbox Monitor** status, and active **MCP Handoff** state:
 
@@ -164,33 +164,45 @@ nanoneko-ctl statusline status
 nanoneko-ctl statusline uninstall
 ```
 
-Adopt an Antigravity MCP server into `nanoneko` PTC and disable Antigravity's direct registration:
+Install, check updates, atomically upgrade, or configure optional WASI 0.3 **ToolPacks** in the persistent store (`~/.config/nanoneko/toolboxes/`):
 
 ```bash
+nanoneko-ctl toolbox list --available
+nanoneko-ctl toolbox install office --preset docs
+nanoneko-ctl toolbox update --check
+nanoneko-ctl toolbox update --all
+nanoneko-ctl toolbox config office --commands pdf,xlsx
+```
+
+Manage direct **Federated MCP Servers** and reversible **MCP Handoff**:
+
+```bash
+nanoneko-ctl mcp discover
 nanoneko-ctl mcp adopt <server-name> --disable-agy
-```
-
-Release a single adopted server:
-
-```bash
+nanoneko-ctl mcp add <name> --command node --arg ./server.mjs
+nanoneko-ctl mcp test <name>
 nanoneko-ctl mcp release <server-name>
+nanoneko-ctl mcp restore
 ```
 
-Restore all handed-off servers recorded in the **Handoff Ledger**:
+Manage global preferences in `~/.config/nanoneko/config.toml` (Execution/PTC, Network, OS Sandbox, Security/Trust, UI Locale):
 
 ```bash
-nanoneko-ctl mcp restore
+nanoneko-ctl config list
+nanoneko-ctl config set ptc.allow_overlay_commit true
+nanoneko-ctl config set ui.locale zh-CN
+nanoneko-ctl config reset
 ```
 
 ## Key Capabilities
 
-- **In-Process PTC Runtimes (`ptc`)**: Execute TypeScript/JavaScript (**QuickJS-NG + Oxc**) and Python 3 (**Monty**) programs directly in the **Core Sandbox** with `ptc.*` progressive tool discovery (`ptc.all()`, `ptc.search()`, `ptc.list()`), avoiding multi-turn context bloat.
-- **Containerless POSIX Shell & WASI 0.3 Toolbox (`exec`)**: Sub-millisecond Bash 5 (`Brush`) pipelines and pure-Rust WASI 0.3 CLI tools (`coreutils`, `rg`, `sed`, `awk`, `jq`, `find`, `tar`, `curl`, `wget`, `xh`, read-only `git`) with optional `@nanocell/toolbox-office` and `@nanocell/toolbox-typst` packs.
+- **Dual-Purpose PTC Runtimes (`ptc`)**: Execute TypeScript/JavaScript (**QuickJS-NG + Oxc**) and Python 3 (**Monty**) programs directly in the **Core Sandbox** for both standalone local multi-file batch transforms/structured parsing (`zod`, `yaml`, `toml`, `papaparse`, `dayjs`, `axios`, `requests`, `difflib`, `subprocess`) and `ptc.*` orchestration—complete with policy-enforced local `ptc.preset.{exec,grep,glob,diff,requestMount}` primitives (plus opt-in `commit`/`discard` gated behind `ptc.allow_overlay_commit`), WASI **ToolPack** WIT interfaces, **Federated MCP Servers**, and native Rust BM25 `ptc_discover` search.
+- **Containerless POSIX Shell & WASI 0.3 ToolPacks (`exec`)**: Sub-millisecond Bash 5 (`Brush`) pipelines and pure-Rust WASI 0.3 CLI tools (`coreutils`, `rg`, `sed`, `awk`, `jq`, `find`, `tar`, `sqlite3`, `curl`, `wget`, `xh`, read-only `git`), extensible via persistent `~/.config/nanoneko/toolboxes/` packs (`@nanocell/toolbox-office`, `@nanocell/toolbox-typst`, third-party npm packages, or local `nanocell-toolbox.toml` directories) with SHA-256/ABI validation and atomic rollback on upgrade failure.
 - **Optional OS Sandbox Fallback**: Lazily escalates Linux or full CPython/Node workloads to **OS Sandbox** (`backend: 'auto'` by default — macOS `sandbox-exec` / Linux `bwrap`, or pure-Rust `crates/nanocell-os` Wasm-Linux via `@nanocell/native` across Windows/macOS/Linux with zero Node.js JSPI requirement).
-- **Transactional SQLite VFS & Copy-on-Write Isolation**: Automatic session **Workspace** mounting via `SessionStart` hook, Single-Overlay **Alias Mount** deduplication, **Composite Snapshots** with atomic rollback, default `auto-commit` **Workspace Sync Mode** (for seamless **Native Execution** builds), and opt-in `staged-cow` experimentation.
-- **MCP-to-PTC Hub & Reversible MCP Handoff**: Connect downstream `stdio` and Streamable HTTP MCP servers as **Federated MCP Servers** (`ptc.<server>.*`), with opt-in adoption of Antigravity `mcp_config.json` servers backed by an external **Handoff Ledger** (`~/.config/nanoneko/handoff.json`) for reliable restoration on detach or uninstall.
-- **Layered Security Guardrails**: Permanent hard-deny rules for host credential stores, default workspace secret protection, interactive **Mount Grants** via MCP Elicitation, and configurable **Network Policy Modes** (`allow` with SSRF protection by default, plus `ask`, `bypass`, and `deny`).
-- **Dual-Surface Sandbox Monitor**: Read-only live visibility into **Session** runtime state, process/VFS/**Overlay** occupancy, and redacted in-flight calls + `AuditEvent` streams—rendered via official **MCP Apps** (`aux_pane` + `global`, EN / Simplified Chinese) in Antigravity App and a reversible width-adaptive **Status Line Chain** (`neko`) plus `nanoneko-ctl status --watch` in Antigravity CLI, backed by ephemeral per-process **Telemetry Snapshots** with zero open ports or CDP injection.
+- **Transactional SQLite VFS & Copy-on-Write Isolation**: Automatic session **Workspace** mounting via dual-channel `SessionStart` hook, Single-Overlay **Alias Mount** deduplication, **Composite Snapshots** with atomic rollback, default `auto-commit` **Workspace Sync Mode** (for seamless **Native Execution** builds), and opt-in `staged-cow` experimentation.
+- **MCP-to-PTC Hub & Reversible MCP Handoff**: Connect downstream `stdio` and Streamable HTTP MCP servers as **Federated MCP Servers** (`ptc.<server>.*`) with live connectivity testing and hot-reconciliation, plus opt-in adoption of non-OAuth Antigravity `mcp_config.json` servers backed by an external **Handoff Ledger** (`~/.config/nanoneko/handoff.json`).
+- **Layered Security Guardrails**: Permanent hard-deny rules for host credential stores, default workspace secret protection, Workspace Trust enforcement (blocking untrusted `.agents/nanoneko.toml` privilege widening including `ptc.allow_overlay_commit`), interactive **Mount Grants** via MCP Elicitation, and configurable **Network Policy Modes** (`allow` with SSRF protection by default, plus `ask`, `bypass`, and `deny`).
+- **Unified Sandbox Console (Antigravity App) & Full CLI Parity**: Antigravity App opens a single four-tab **Sandbox Console** (`Monitor` [unmodified read-only **Sandbox Monitor**], `MCP Servers`, `ToolPacks`, `Settings`) via official zero-CDN **MCP Apps** (`ui://nanoneko/monitor.html`, `aux_pane` + `global`, EN / Simplified Chinese) with dual-gated app-only management tools completely hidden from models and CLI clients; Antigravity CLI pairs a reversible width-adaptive **Status Line Chain** (`neko`) and `nanoneko-ctl status --watch` with 100% equivalent `nanoneko-ctl config / toolbox / mcp` commands.
 
 ## Execution Boundary
 

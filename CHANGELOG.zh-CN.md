@@ -8,6 +8,25 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **Antigravity App 统一四选项卡 Sandbox Console（`监视` | `MCP 服务器` | `扩展工具包` | `设置`）**：
+  - 将 `ui://nanoneko/monitor.html`（`monitor` 工具，`aux_pane` + `global`，零外部 CDN `csp: {}`，EN / 简体中文）升级为四选项卡 **Sandbox Console**，原只读 **Sandbox Monitor** 选项卡布局与样式保持零修改。
+  - 新增受 `_meta.ui.visibility: ["app"]` 与服务端 `io.modelcontextprotocol/ui` 能力双重隔离的 app-only 管理工具（`console_config`、`console_mcp`、`console_toolbox` 及 `monitor_poll`），对非 UI CLI 客户端与模型彻底隐藏并拒绝调用。
+  - 新增 **Federated MCP Server** 活跃会话热重连（`McpFederationHub.rebindAllSessions`）及空闲态保护的 **ToolPack** 重载（`SessionManager.reloadIdleSessions`，自动保护执行中及含未提交 CoW 更改的会话）。
+- **持久化 ToolPack 仓库、原子配置写回与 100% CLI 对等（`nanoneko-ctl`）**：
+  - 新增 `config.toml` 规范序列化、往返校验与原子写回（`src/config/writer.ts`）以及 `[ui] locale` 持久化配置。
+  - 新增位于 `~/.config/nanoneko/toolboxes/` 的持久化 **ToolPack** 仓库（内置官方 `@nanocell/toolbox-office` 与 `@nanocell/toolbox-typst` 目录，支持第三方 `--ignore-scripts` npm 包与本地 `nanocell-toolbox.toml` 目录），提供手动检查更新与原子校验升级（`abi = "wasip3"`、WASI 0.3 Component layer 1、SHA-256、受保护命令防覆写、失败自动回滚与过滤漂移告警）。
+  - 新增 `nanoneko-ctl config {list|get|set|unset|reset|path}`、`nanoneko-ctl toolbox {list|install|update|uninstall|enable|disable|config}`、扩展 `nanoneko-ctl mcp {status|discover|adopt|release|restore|add|remove|enable|disable|test}`，`nanoneko-ctl install` 增加 TTY 交互式官方 **ToolPack** 安装引导（支持 `--toolboxes` / `--no-toolboxes`），`nanoneko-ctl doctor` 同步报告 ToolPacks 与可移交 MCP 状态。
+- **双重定位 PTC 本地原语与 L1 上下文引导**：
+  - 默认注册 4 个受 `PolicyVfs` 与 `NetworkPolicyMode` 约束的本地原语（`ptc.preset.exec`、`ptc.preset.grep`、`ptc.preset.glob`、`ptc.preset.diff`），并新增默认关闭的 `[ptc] allow_overlay_commit = false` 配置项以按需开启 `commit`/`discard`（受 Workspace Trust 严格保护，禁止未信任仓库提权）。
+  - 升级 `SessionStart` 钩子为双通道输出（4 行高信号模型可见 `systemMessage` + 零模型 token 的 `metadata.user_markdown` 可移交 MCP 提示），并重构 L1 工具描述、`AGENTS.md`、`nanoneko-ptc` 技能与 `sandbox-worker` 提示词。
+
+### 变更
+
+- **上游 `@nanocell/core@^0.4.3`、纯 Rust OS Sandbox 与原生 Rust BM25 搜索**：
+  - 升级 `@nanocell/core` 至 `^0.4.3`、`@nanocell/toolbox` 至 `0.3.14`，移除废弃的 `@nanocell/runtime-wasm-os` 与 Node.js JSPI 门禁（`engines.node >= 22.18.0`），将 `ptc_discover(action: "search")` 切换至原生 Rust BM25 引擎，透传 `NANOCELL_ROOT_DIR` 并支持 `toolboxes.*.commands` 筛选。
+
 ## [0.2.0] - 2026-12-27
 
 ### 新增
